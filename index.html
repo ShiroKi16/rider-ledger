@@ -461,7 +461,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
       <section class="panel" aria-labelledby="chH">
         <h2 id="chH">날짜별 흐름</h2>
         <div class="chart" id="chart"></div>
-        <div class="legend"><span><i style="background:var(--in)"></i>배민</span><span><i style="background:var(--accent)"></i><span class="shop-name">가게</span></span><span><i style="background:var(--out)"></i>지출</span><span><i style="background:var(--accent-soft);outline:1px solid var(--line)"></i>오늘</span></div>
+        <div class="legend"><span><i style="background:var(--in)"></i>배민</span><span><i style="background:var(--cp)"></i>쿠팡이츠</span><span><i style="background:var(--accent)"></i><span class="shop-name">가게</span></span><span><i style="background:var(--out)"></i>지출</span><span><i style="background:var(--accent-soft);outline:1px solid var(--line)"></i>오늘</span></div>
       </section>
 
       <section class="panel" aria-labelledby="ctH">
@@ -732,6 +732,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
     let dupFixed = false;
     for(const m in months){ const u = uniqById(months[m]); if(u.length !== months[m].length){ months[m] = u; dupFixed = true; } }
     if(dupFixed) setTimeout(() => cloudPush(), 0);
+    if(typeof fixCatsByFixed === "function" && fixCatsByFixed()) setTimeout(() => cloudPush(), 0);
     try{ localStorage.setItem(KEY, JSON.stringify({months, settings})); }catch(e){}
     syncNative();
     demo = !hasData();
@@ -1064,9 +1065,16 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
     $("sIn").textContent = (ins.some(e=>e.pending) ? "약 " : "") + won(netAll);
     $("sOut").textContent = won(tOut);
     $("sCnt").textContent = cnt.toLocaleString("ko-KR")+"건";
-    const withCnt = ins.filter(e=>e.count>0), withHr = ins.filter(e=>e.hours>0);
+    const withCnt = ins.filter(e=>e.count>0);
     $("sPer").textContent = cnt ? won(withCnt.reduce((a,e)=>a+e.amount,0)/cnt) : "-";
-    $("sHr").textContent = hrs ? won(withHr.reduce((a,e)=>a+e.amount,0)/hrs) : "-";
+    // 시간당: 운행 시간이 적힌 날의 배민+쿠팡 배달료 ÷ 그날 운행 시간
+    // (시간은 보통 배민 기록에만 붙어서, 배민 돈만 나누면 같은 시간에 번 쿠팡 돈이 빠졌어요, 2026-11-23)
+    // 두 앱 기록에 모두 시간이 있으면 같은 근무로 보고 긴 쪽만 써요
+    const dayHr = {};
+    ins.forEach(e => { if(e.hours > 0 && e.src !== "shop") dayHr[e.date] = Math.max(dayHr[e.date] || 0, e.hours); });
+    const hrSum = Object.values(dayHr).reduce((a,v)=>a+v,0);
+    const hrPay = ins.filter(e => e.src !== "shop" && dayHr[e.date]).reduce((a,e)=>a+e.amount,0);
+    $("sHr").textContent = hrSum ? won(hrPay/hrSum) : "-";
     $("sDays").textContent = workDays+"일";
     const tBy = s => ins.filter(e => srcOf(e) === s).reduce((a,e)=>a+e.amount,0);
     const tCp = tBy("coupang");
@@ -1163,8 +1171,9 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
   function renderChart(es){
     const n = daysIn(view), W = 640, H = 210, L = 44, R = 8, T = 14, mid = 140, B = 22;
     const inD = Array(n+1).fill(0), outD = Array(n+1).fill(0);
-    const shopD = Array(n+1).fill(0);
-    es.forEach(e => { if(e.type!=="in" && e.type!=="out") return; const d = Number(e.date.slice(8)); (e.type==="in"?inD:outD)[d] += e.amount; if(e.type==="in" && e.src==="shop") shopD[d] += e.amount; });
+    const shopD = Array(n+1).fill(0), cpD = Array(n+1).fill(0);
+    es.forEach(e => { if(e.type!=="in" && e.type!=="out") return; const d = Number(e.date.slice(8)); (e.type==="in"?inD:outD)[d] += e.amount;
+      if(e.type==="in" && e.src==="shop") shopD[d] += e.amount; if(e.type==="in" && e.src==="coupang") cpD[d] += e.amount; });
     const maxIn = Math.max(...inD, 1), maxOut = Math.max(...outD, 1);
     const top = niceMax(maxIn);
     const upH = mid - T, dnH = H - B - mid - 6;
@@ -1182,9 +1191,13 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
       const date = view+"-"+pad(d);
       if(date===today) s += `<rect x="${L+(d-1)*bw}" y="${T-6}" width="${bw}" height="${H-B-T+6}" fill="${c("--accent-soft")}"/>`;
       if(inD[d]){
-        const h = Math.max(2, inD[d]/top*upH), tip = `${d}일 수입 ${won(inD[d])}${shopD[d]?` (${esc(SHOP())} ${won(shopD[d])})`:""}`;
-        s += `<rect x="${x}" y="${mid-h}" width="${w}" height="${h}" rx="2" fill="${c("--in")}"><title>${tip}</title></rect>`;
-        if(shopD[d]){ const hs = Math.max(2, shopD[d]/top*upH); s += `<rect x="${x}" y="${mid-h}" width="${w}" height="${hs}" rx="2" fill="${c("--accent")}"><title>${tip}</title></rect>`; }
+        // 아래부터 배민(초록) · 쿠팡이츠(파랑) · 가게(노랑)를 쌓아요
+        const bm = inD[d] - cpD[d] - shopD[d];
+        const parts = [[bm, "--in"], [cpD[d], "--cp"], [shopD[d], "--accent"]].filter(p => p[0] > 0);
+        const tip = `${d}일 수입 ${won(inD[d])}` + (parts.length > 1 || cpD[d] || shopD[d]
+          ? ` (${[bm > 0 ? `배민 ${won(bm)}` : "", cpD[d] ? `쿠팡이츠 ${won(cpD[d])}` : "", shopD[d] ? `${esc(SHOP())} ${won(shopD[d])}` : ""].filter(Boolean).join(" · ")})` : "");
+        let y = mid;
+        parts.forEach(([v, col]) => { const h = Math.max(2, v/top*upH); y -= h; s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${c(col)}"><title>${tip}</title></rect>`; });
       }
       if(outD[d]){ const h = Math.max(2, outD[d]/Math.max(maxOut, top*.5)*dnH); s += `<rect x="${x}" y="${mid+2}" width="${w}" height="${h}" rx="2" fill="${c("--out")}"><title>${d}일 지출 ${won(outD[d])}</title></rect>`; }
       if(d===1||d%5===0||d===n) s += `<text x="${L+(d-.5)*bw}" y="${H-6}" text-anchor="middle" font-size="11" fill="${date===today?c("--accent-ink"):c("--muted")}" font-family="IBM Plex Mono,monospace">${d}</text>`;
@@ -1442,6 +1455,29 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
     for(const [re, c] of rules) if(re.test(shop)) return c;
     return "기타";
   }
+  /**
+   * 금액이 고정지출과 똑같고 결제일 앞뒤 이틀 안이면 그 고정지출의 분류.
+   * 카카오페이체크카드로 새마을금고에서 빠진 구독료는 알림에 가게 이름 없이 "MG새마을금고"로만 와서
+   * 기타로 쌓였어요 (2026-11 결산에서 확인).
+   */
+  function catByFixed(amount, date){
+    const day = Number((date || "").slice(8));
+    const f = ((BG() || {}).fixed || []).find(f => f.amount && f.day && f.amount === amount && Math.abs(day - f.day) <= 2);
+    if(!f) return "";
+    const c = fixedCat(f.name) || guessCat(f.name);
+    return c !== "기타" ? c : "";
+  }
+  /** 이미 기타로 적힌 지출 중 고정지출과 맞는 건 분류를 고쳐요. 바꿨으면 true */
+  function fixCatsByFixed(){
+    let changed = false;
+    for(const m in months) months[m] = months[m].map(e => {
+      if(e.type !== "out" || e.cat !== "기타") return e;
+      const c = catByFixed(e.amount, e.date);
+      if(!c) return e;
+      changed = true; return {...e, cat: c};
+    });
+    return changed;
+  }
 
   // 배민 정산금은 "우아한청년들" 이름으로 들어와요 (2026-09-25 토스 내역에서 확인)
   const BAEMIN_PAYER = /우아한청년들|우아한형제들|배달의민족/;
@@ -1449,7 +1485,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
   const COUPANG_PAYER = /쿠팡\s*이츠|CPEATS|씨피이츠/i;
   /** 잔액이 적힌 알림으로 통장 잔액을 맞추고, 배민 정산 입금이면 알아서 정산해요. 바뀐 게 있으면 true */
   function processBank(){
-    const deduped = dedupeSettles();
+    const deduped = dedupeSettles() | fixCatsByFixed();
     if(deduped) saveLocal();
     const paid = processPayouts() || deduped;
     const items = bankItems(); if(!items.length) return paid;
@@ -1480,7 +1516,8 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
         } else {
           if(twin && isTossApp(twin.pkg)) for(const mm in months) months[mm] = months[mm].filter(x => x !== twin);
           const nm = shop || (twin && twin.shop) || "";
-          months[m] = [...(months[m]||[]), {id: "o" + it.id, type: "out", date: d, amount: it.amount, acct: r.acct, cat: guessCat(nm),
+          const gc = guessCat(nm);
+          months[m] = [...(months[m]||[]), {id: "o" + it.id, type: "out", date: d, amount: it.amount, acct: r.acct, cat: gc === "기타" ? (catByFixed(it.amount, d) || gc) : gc,
             at: it.t, memo: nm || it.app, auto: true, shop: nm, pkg: it.pkg}];
         }
         settings = {...settings, sugDone: [...(settings.sugDone || []), it.id].slice(-400)};
@@ -1734,7 +1771,8 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
   function fixedCat(name){
     if(/통신|휴대폰|핸드폰|폰/.test(name)) return "통신비";
     if(/보험|렌트|리스|할부/.test(name)) return "보험·렌트";
-    if(/구독|넷플|유튜브|멤버십/.test(name)) return "구독";
+    if(/케어\s*플러스|보증/.test(name)) return "보험·렌트";
+    if(/구독|넷플|유튜브|멤버십|프라임/.test(name)) return "구독";
     if(/부모님|엄마|아빠|생활비/.test(name)) return "부모님께";
     return "";
   }
