@@ -93,6 +93,20 @@ header.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:spac
 .chart svg{display:block;width:100%;height:auto;min-width:420px}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:6px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+/* 달력: 날마다 배달 건수와 배달료 */
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:4px}
+.cal .wd{font-size:11px;color:var(--muted);text-align:center;padding-bottom:2px}
+.cal .wd:first-child{color:var(--out)}
+.cal button{all:unset;box-sizing:border-box;min-height:54px;padding:4px 3px;border-radius:8px;border:1px solid var(--line);display:flex;flex-direction:column;gap:1px;cursor:pointer;min-width:0}
+.cal button:disabled{cursor:default;opacity:.55}
+.cal button.on{background:var(--in-soft);border-color:transparent}
+.cal button.today{outline:2px solid var(--accent)}
+.cal button.sel{outline:2px solid var(--ink)}
+.cal .d{font-size:11px;color:var(--muted)}
+.cal .c{font-size:12px;font-weight:700;color:var(--ink)}
+.cal .a{font-size:11px;color:var(--in);font-family:"IBM Plex Mono",monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-detail{font-size:13px;color:var(--muted);margin-top:8px;min-height:1.4em}
+.cal-detail b{color:var(--ink)}
 
 /* form */
 .tabs{display:grid;grid-template-columns:1fr 1fr 1fr;background:var(--sunk);border-radius:10px;padding:4px;gap:4px;margin-bottom:14px}
@@ -456,6 +470,12 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
           <div><small>일한 날</small><span id="sDays">0일</span></div>
         </div>
         <p class="taxnote" id="taxNote"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="calH">
+        <h2 id="calH">달력</h2>
+        <div class="cal" id="cal"></div>
+        <div class="cal-detail" id="calDetail">날짜를 누르면 그날 배민·쿠팡 건수와 배달료가 보여요.</div>
       </section>
 
       <section class="panel" aria-labelledby="chH">
@@ -1100,6 +1120,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
     renderBalance();
     renderBank();
     renderBudget();
+    renderCal(es);
     renderChart(es);
     renderWeeks(es);
     renderCats(outs, tOut);
@@ -1167,6 +1188,45 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
       s.onload = ok; s.onerror = () => { leafletP = null; bad(); }; document.head.appendChild(s);
     }));
   }
+
+  // ---------- 달력 (2026-11-23) ----------
+  // 날마다 몇 건 탔고 배달료가 얼마였는지. 날짜를 누르면 배민·쿠팡·가게로 나눠 보여줘요.
+  let calSel = "";
+  function calDay(es, date){
+    const ins = es.filter(e => e.type === "in" && e.date === date);
+    const by = s => { const l = ins.filter(e => srcOf(e) === s); return {n: l.reduce((a,e)=>a+(e.count||0),0), v: l.reduce((a,e)=>a+e.amount,0)}; };
+    const hr = Math.max(0, ...ins.filter(e => e.src !== "shop").map(e => e.hours || 0));
+    return {b: by("baemin"), c: by("coupang"), s: by("shop"), hr,
+      n: ins.reduce((a,e)=>a+(e.count||0),0), v: ins.reduce((a,e)=>a+e.amount,0), any: ins.length > 0};
+  }
+  function calText(es, date){
+    const x = calDay(es, date), [,m,d] = date.split("-").map(Number);
+    if(!x.any) return `<b>${m}월 ${d}일</b> · 배달 기록이 없어요.`;
+    const part = (name, p) => p.v ? `${name} ${p.n ? p.n + "건 " : ""}${won(p.v)}` : "";
+    return `<b>${m}월 ${d}일</b> · ${x.n}건 <b>${won(x.v)}</b>` +
+      ` (${[part("배민", x.b), part("쿠팡이츠", x.c), part(SHOP(), x.s)].filter(Boolean).map(esc).join(" · ")})` +
+      (x.hr ? ` · ${x.hr}시간, 시간당 ${won((x.b.v + x.c.v) / x.hr)}` : "");
+  }
+  function renderCal(es){
+    const [y, mo] = view.split("-").map(Number), n = daysIn(view);
+    const first = new Date(y, mo - 1, 1).getDay();
+    let h = ["일","월","화","수","목","금","토"].map(w => `<div class="wd">${w}</div>`).join("");
+    for(let i = 0; i < first; i++) h += `<div></div>`;
+    for(let d = 1; d <= n; d++){
+      const date = view + "-" + pad(d), x = calDay(es, date);
+      const cls = [x.any ? "on" : "", date === today ? "today" : "", date === calSel ? "sel" : ""].filter(Boolean).join(" ");
+      h += `<button type="button" class="${cls}" data-date="${date}" aria-label="${d}일${x.any ? ` ${x.n}건 ${won(x.v)}` : " 기록 없음"}">` +
+        `<span class="d">${d}</span>` + (x.any ? `<span class="c">${x.n}건</span><span class="a">${short(x.v)}</span>` : "") + `</button>`;
+    }
+    $("cal").innerHTML = h;
+    if(calSel && calSel.startsWith(view)) $("calDetail").innerHTML = calText(es, calSel);
+    else { calSel = ""; $("calDetail").textContent = "날짜를 누르면 그날 배민·쿠팡 건수와 배달료가 보여요."; }
+  }
+  $("cal").addEventListener("click", ev => {
+    const b = ev.target.closest("button[data-date]"); if(!b) return;
+    calSel = calSel === b.dataset.date ? "" : b.dataset.date;
+    renderCal(entriesFor(view));
+  });
 
   function renderChart(es){
     const n = daysIn(view), W = 640, H = 210, L = 44, R = 8, T = 14, mid = 140, B = 22;
