@@ -248,32 +248,39 @@ body{margin:0;padding-top:max(20px, env(safe-area-inset-top));padding-bottom:max
 .ctr-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
 .ctr-h h2{margin:0}
 .ctr-h small{color:var(--muted);font-size:12.5px}
-.ctr-main{display:flex;align-items:center;justify-content:space-between;gap:16px}
-.ctr-num{display:grid;line-height:1}
-.ctr-num b{font-family:var(--display);font-weight:400;font-size:64px}
-.ctr-num span{color:var(--muted);font-size:13px;margin-top:6px}
-.ctr-num b.bump{animation:bump .18s ease-out}
+/* 2026-11-28 다시 그림: 배민·쿠팡을 똑같은 크기의 큰 버튼으로, 오늘 숫자는 위 한 줄에 */
+.ctr-sum{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;background:var(--sunk);border-radius:14px;padding:12px 14px}
+.ctr-sum .fee{display:grid;gap:2px;min-width:0}
+.ctr-sum .fee small{color:var(--muted);font-size:12px}
+.ctr-sum .fee b{font-family:var(--mono);font-weight:700;font-size:28px;line-height:1.1;color:var(--in);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ctr-sum .fee span{color:var(--muted);font-size:11.5px;line-height:1.35}
+.ctr-sum .mini{display:grid;gap:4px;text-align:right;flex:0 0 auto}
+.ctr-sum .mini div{font-size:12px;color:var(--muted);white-space:nowrap}
+.ctr-sum .mini b{font-family:var(--mono);font-weight:600;font-size:14px;color:var(--ink);margin-left:6px;font-variant-numeric:tabular-nums}
+.ctr-pads{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ctr-pad{border:0;border-radius:20px;min-height:116px;padding:12px 14px;display:grid;grid-template-rows:auto 1fr;text-align:left;color:var(--on-fill);touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer}
+.ctr-pad.bm{background:var(--in-fill);box-shadow:0 3px 0 color-mix(in srgb,var(--in-fill) 55%,#000)}
+.ctr-pad.cp{background:var(--cp);box-shadow:0 3px 0 color-mix(in srgb,var(--cp) 55%,#000)}
+.ctr-pad:active{transform:translateY(2px);box-shadow:none}
+.ctr-pad .lbl{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:14px}
+.ctr-pad .lbl i{font-style:normal;font-family:var(--display);font-size:22px;line-height:1}
+.ctr-pad b{font-family:var(--display);font-weight:400;font-size:52px;line-height:1;align-self:end}
+.ctr-pad b small{font-family:var(--body);font-size:14px;font-weight:700;margin-left:3px}
+.bump{animation:bump .18s ease-out}
 @keyframes bump{from{transform:scale(1.15)}to{transform:none}}
-.ctr-plus{flex:0 0 auto;width:132px;height:108px;border:0;border-radius:22px;background:var(--accent);color:#1C2326;font-family:var(--display);font-size:44px;line-height:1;display:grid;place-content:center;gap:4px;box-shadow:0 3px 0 var(--accent-ink);touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-.ctr-plus small{font-family:var(--body);font-size:13px;font-weight:700}
-.ctr-plus:active{transform:translateY(2px);box-shadow:0 1px 0 var(--accent-ink)}
-.ctr-sub{display:flex;gap:8px;flex-wrap:wrap}
+.ctr-sub{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ctr-sub .tools{margin-left:auto;display:flex;gap:4px}
+.ctr-sub .tools .ghost{border-color:transparent;background:transparent;color:var(--muted);padding:6px 8px;font-size:13px}
 .ride-map{height:320px;border-radius:12px;margin-top:12px;overflow:hidden;background:var(--sunk)}
 .tbl button.ride-go{border:0;background:transparent;color:var(--accent-ink);font-weight:700;padding:0;text-decoration:underline}
 .cp-miss{display:grid;gap:6px;margin-top:10px}
 .cp-miss div{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;background:var(--sunk);border-radius:10px;padding:8px 10px}
-.ctr-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.ctr-stats .ctr-fee{grid-column:1/-1}
-.ctr-stats b{white-space:nowrap}
-.ctr-stats>div{background:var(--sunk);border-radius:10px;padding:10px 12px;display:grid;gap:2px;min-width:0}
-.ctr-stats small{color:var(--muted);font-size:12px}
-.ctr-stats b{font-family:var(--mono);font-weight:600;font-size:16px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.ctr-stats .ctr-fee b{font-size:22px;color:var(--in)}
 #ctrTotalClear{justify-self:start;margin-top:6px;padding:6px 12px;font-size:13px}
-.ctr-stats span{color:var(--muted);font-size:11.5px;line-height:1.35}
 .ctr-sub .ghost{touch-action:manipulation}
 .ctr-sub .ghost b{margin-left:2px}
-.ctr-done{width:100%;padding:12px}
+.ctr-done{width:100%;padding:13px;font-size:15px}
+.ctr-done:disabled{background:transparent;color:var(--muted);border-style:dashed;opacity:1}
+#pg-add .ctr .hint{font-size:12px;margin:0}
 button:disabled{opacity:.45;cursor:default}
 #ctrReset.arm{background:var(--out-fill);color:var(--on-fill);border-color:var(--out-fill)}
 .quick{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
@@ -355,21 +362,21 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
       <div class="bank-nag" hidden><span class="bank-nag-t"></span><button type="button" class="ghost primary bank-nag-go">확인하기</button></div>
       <section class="panel ctr" aria-labelledby="ctrH">
         <div class="ctr-h"><h2 id="ctrH">배달 카운터</h2><small id="ctrSince">배달을 끝낼 때마다 눌러주세요</small></div>
-        <div class="ctr-main">
-          <div class="ctr-num"><b id="ctrBm" class="num">0</b><span id="ctrBmLbl">배민 건</span></div>
-          <button type="button" class="ctr-plus" id="ctrPlus" aria-label="배민 배달 1건 추가">+1<small>배민</small></button>
-        </div>
-        <div class="ctr-stats" id="ctrStats">
-          <div class="ctr-fee"><small>오늘 배달료</small><b class="num" id="ctrFee">-</b><span id="ctrFeeSrc"></span>
+        <div class="ctr-sum">
+          <div class="fee"><small>오늘 배달료</small><b class="num" id="ctrFee">-</b><span id="ctrFeeSrc"></span>
             <button type="button" class="ghost" id="ctrTotalClear" hidden>이 금액이 아니에요</button></div>
-          <div><small>건당</small><b class="num" id="ctrPer">-</b></div>
-          <div><small>시간당</small><b class="num" id="ctrHr">-</b></div>
+          <div class="mini"><div>건당<b class="num" id="ctrPer">-</b></div><div>시간당<b class="num" id="ctrHr">-</b></div></div>
+        </div>
+        <div class="ctr-pads">
+          <button type="button" class="ctr-pad bm" id="ctrPlus" aria-label="배민 배달 1건 추가"><span class="lbl">배민<i>+1</i></span><b class="num"><span id="ctrBm">0</span><small>건</small></b></button>
+          <button type="button" class="ctr-pad cp" id="ctrCp" aria-label="쿠팡이츠 배달 1건 추가"><span class="lbl">쿠팡이츠<i>+1</i></span><b class="num"><span id="ctrCpN">0</span><small>건</small></b></button>
         </div>
         <div class="ctr-sub">
-          <button type="button" class="ghost" id="ctrCp">+1 쿠팡 <b class="num" id="ctrCpN">0</b></button>
           <button type="button" class="ghost" id="ctrShop">+1 <span class="shop-name">가게</span> <b class="num" id="ctrShopN">0</b></button>
-          <button type="button" class="ghost" id="ctrUndo" disabled>되돌리기</button>
-          <button type="button" class="ghost" id="ctrReset" disabled>초기화</button>
+          <span class="tools">
+            <button type="button" class="ghost" id="ctrUndo" disabled>되돌리기</button>
+            <button type="button" class="ghost" id="ctrReset" disabled>초기화</button>
+          </span>
         </div>
         <button type="button" class="ghost primary ctr-done" id="ctrDone" disabled>퇴근 정리 · 금액만 적으면 끝</button>
         <div class="cp-miss" id="cpMiss" hidden></div>
@@ -2422,8 +2429,10 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
     el.hidden = false;
     if(!st.autoCount){ el.textContent = "배민 자동 카운트가 꺼져 있어요. ⚙ 메뉴에서 켤 수 있어요."; return; }
     if(st.countOn === "screen"){
-      el.textContent = st.a11y ? "배민커넥트 배달 완료 화면이 뜨면 자동으로 +1 하고 배달료도 더해요." +
-          (NATIVE.version && Number(NATIVE.version().split(".")[1]) >= 15 ? " 쿠팡이츠는 퇴근 전에 쿠팡 앱의 ‘내 수입’ 화면을 한 번 열면 오늘 건수·금액을 그대로 가져와요."
+      el.textContent = st.a11y ? (NATIVE.version && Number(NATIVE.version().split(".")[1]) >= 15
+            ? "배민·쿠팡 완료 화면이 뜨면 자동으로 세요. 퇴근 전에 쿠팡 ‘내 수입’ 화면을 한 번 열면 빠진 건까지 맞춰요."
+            : "배민커넥트 배달 완료 화면이 뜨면 자동으로 +1 하고 배달료도 더해요.") +
+          (NATIVE.version && Number(NATIVE.version().split(".")[1]) >= 15 ? ""
             : NATIVE.version && Number(NATIVE.version().split(".")[1]) >= 14 ? " 쿠팡이츠도 배달 완료 버튼으로 세요(아직 문구를 맞추는 중이라 틀리면 ‘되돌리기’)." : " 쿠팡이츠는 아직 +1 쿠팡을 눌러주세요.") + " 알림바에서도 +1을 누를 수 있어요."
         : "⚙ 메뉴에서 ‘배민 화면 감지’를 켜면 배달완료를 누를 때 자동으로 세요.";
       return;
