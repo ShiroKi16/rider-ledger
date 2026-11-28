@@ -281,6 +281,35 @@ body{margin:0;padding-top:max(20px, env(safe-area-inset-top));padding-bottom:max
 .ctr-done{width:100%;padding:13px;font-size:15px}
 .ctr-done:disabled{background:transparent;color:var(--muted);border-style:dashed;opacity:1}
 #pg-add .ctr .hint{font-size:12px;margin:0}
+
+/* ---------- 움직임 (2026-11-28) ----------
+   누르면 눌리고, 숫자는 올라가고, 화면은 부드럽게 들어와요.
+   폰 설정에서 '애니메이션 줄이기'를 켜면 전부 꺼져요. */
+@media (prefers-reduced-motion: no-preference){
+  button{transition:transform .12s ease, background-color .15s ease, color .15s ease, box-shadow .12s ease}
+  button:not(:disabled):active{transform:scale(.97)}
+  .ctr-pad{position:relative;overflow:hidden}
+  .ctr-pad:not(:disabled):active{transform:scale(.96) translateY(2px)}
+  .ctr-pad .rip{position:absolute;border-radius:50%;background:rgba(255,255,255,.38);transform:scale(0);animation:rip .55s ease-out forwards;pointer-events:none}
+  @keyframes rip{to{transform:scale(1);opacity:0}}
+  .ctr-pad .floaty{position:absolute;right:14px;top:34px;font-family:var(--display);font-size:26px;pointer-events:none;animation:floaty .7s ease-out forwards}
+  @keyframes floaty{from{transform:translateY(0);opacity:1}to{transform:translateY(-34px);opacity:0}}
+  .page.active>.panel,.page.active>.bank-nag:not([hidden]){animation:rise .32s cubic-bezier(.2,.7,.2,1) both}
+  .page.active>.panel:nth-child(2){animation-delay:.04s} .page.active>.panel:nth-child(3){animation-delay:.08s}
+  .page.active>.panel:nth-child(4){animation-delay:.12s} .page.active>.panel:nth-child(n+5){animation-delay:.16s}
+  @keyframes rise{from{transform:translateY(10px);opacity:0}to{transform:none;opacity:1}}
+  .tabbar button[aria-current="page"] svg{animation:pop .28s ease-out}
+  @keyframes pop{0%{transform:scale(.8)}60%{transform:scale(1.15)}100%{transform:none}}
+  #chart rect.up,#chart rect.dn{transform-box:fill-box;animation:grow .45s cubic-bezier(.2,.7,.2,1) both}
+  #chart rect.up{transform-origin:bottom} #chart rect.dn{transform-origin:top}
+  @keyframes grow{from{transform:scaleY(0)}to{transform:none}}
+  .cal button{transition:transform .12s ease, outline-color .15s ease}
+  .cal button.sel{animation:pop .25s ease-out}
+  .cal-detail{transition:opacity .2s ease}
+  dialog.sheet[open]{animation:sheetIn .26s cubic-bezier(.2,.7,.2,1)}
+  @keyframes sheetIn{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+  .toast:not(:empty){animation:rise .25s ease-out}
+}
 button:disabled{opacity:.45;cursor:default}
 #ctrReset.arm{background:var(--out-fill);color:var(--on-fill);border-color:var(--out-fill)}
 .quick{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
@@ -1087,7 +1116,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
     const netAll = ins.reduce((a,e)=>a+netOf(e, sr).v, 0);
     const net = netAll - tOut;
 
-    $("netBig").textContent = won(net);
+    countTo($("netBig"), net);
     $("netBig").classList.toggle("neg", net<0);
     $("sIn").textContent = (ins.some(e=>e.pending) ? "약 " : "") + won(netAll);
     $("sOut").textContent = won(tOut);
@@ -1264,12 +1293,15 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
         const tip = `${d}일 수입 ${won(inD[d])}` + (parts.length > 1 || cpD[d] || shopD[d]
           ? ` (${[bm > 0 ? `배민 ${won(bm)}` : "", cpD[d] ? `쿠팡이츠 ${won(cpD[d])}` : "", shopD[d] ? `${esc(SHOP())} ${won(shopD[d])}` : ""].filter(Boolean).join(" · ")})` : "");
         let y = mid;
-        parts.forEach(([v, col]) => { const h = Math.max(2, v/top*upH); y -= h; s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${c(col)}"><title>${tip}</title></rect>`; });
+        parts.forEach(([v, col]) => { const h = Math.max(2, v/top*upH); y -= h; s += `<rect class="up" style="animation-delay:${d*12}ms" x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${c(col)}"><title>${tip}</title></rect>`; });
       }
-      if(outD[d]){ const h = Math.max(2, outD[d]/Math.max(maxOut, top*.5)*dnH); s += `<rect x="${x}" y="${mid+2}" width="${w}" height="${h}" rx="2" fill="${c("--out")}"><title>${d}일 지출 ${won(outD[d])}</title></rect>`; }
+      if(outD[d]){ const h = Math.max(2, outD[d]/Math.max(maxOut, top*.5)*dnH); s += `<rect class="dn" style="animation-delay:${d*12}ms" x="${x}" y="${mid+2}" width="${w}" height="${h}" rx="2" fill="${c("--out")}"><title>${d}일 지출 ${won(outD[d])}</title></rect>`; }
       if(d===1||d%5===0||d===n) s += `<text x="${L+(d-.5)*bw}" y="${H-6}" text-anchor="middle" font-size="11" fill="${date===today?c("--accent-ink"):c("--muted")}" font-family="IBM Plex Mono,monospace">${d}</text>`;
     }
     s += `</svg>`;
+    // 내용이 그대로면 다시 그리지 않아요 (그리면 막대가 다시 자라나요)
+    if($("chart").dataset.k === s) return;
+    $("chart").dataset.k = s;
     $("chart").innerHTML = s;
   }
   // ---------- balance ----------
@@ -2376,6 +2408,22 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
     if(fee) return {amount: fee, src: withFee < all ? `완료 화면 ${withFee}건 합계 · ${all - withFee}건은 금액 모름` : `완료 화면 ${withFee}건 합계`};
     return {amount: 0, src: ""};
   }
+  /** 금액이 바뀌면 0.45초 동안 이전 값에서 새 값까지 숫자가 올라가요 (0이면 "-") */
+  function countTo(el, to){
+    if(!el) return;
+    const from = el._v == null ? to : el._v;
+    el._v = to;
+    cancelAnimationFrame(el._raf);
+    const calmNow = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if(from === to || calmNow || document.hidden){ el.textContent = to ? won(to) : (el.id === "ctrFee" ? "-" : won(0)); return; }
+    const t0 = performance.now(), dur = 450;
+    const step = now => {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = won(Math.round(from + (to - from) * e));
+      if(k < 1) el._raf = requestAnimationFrame(step); else if(!to && el.id === "ctrFee") el.textContent = "-";
+    };
+    el._raf = requestAnimationFrame(step);
+  }
   function renderCtrStats(){
     // 오늘 이미 저장한 배민 수입 + 지금 카운터에 쌓인 금액
     const tday = ymd(new Date());
@@ -2385,7 +2433,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
     const cur = {amount: bm.amount + cp.amount, src: [bm.src, cp.src].filter(Boolean).join(" + ")};
     const total = savedAmt + cur.amount;
     const cnt = savedCnt + ctrCount("b") + ctrCount("c");
-    $("ctrFee").textContent = total ? won(total) : "-";
+    countTo($("ctrFee"), total);
     $("ctrFeeSrc").textContent = total
       ? [savedAmt ? `저장한 ${won(savedAmt)}` : "", cur.src].filter(Boolean).join(" + ")
       : (NATIVE ? "배달 완료 화면이 뜨면 채워져요" : "퇴근 정리 때 금액을 적으면 보여요");
@@ -2451,6 +2499,22 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
     const el = s === "b" ? $("ctrBm") : s === "c" ? $("ctrCpN") : $("ctrShopN");
     el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump");
   }
+  // 누른 자리에서 퍼지는 물결 + "+1"이 떠올라요 (애니메이션 줄이기를 켰으면 생략)
+  const calm = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.querySelectorAll(".ctr-pad").forEach(p => p.addEventListener("pointerdown", ev => {
+    if(calm()) return;
+    const r = p.getBoundingClientRect(), size = Math.max(r.width, r.height) * 2;
+    const rip = document.createElement("span"); rip.className = "rip";
+    rip.style.cssText = `width:${size}px;height:${size}px;left:${ev.clientX - r.left - size/2}px;top:${ev.clientY - r.top - size/2}px`;
+    p.appendChild(rip); setTimeout(() => rip.remove(), 600);
+  }));
+  function floatPlus(btn){
+    if(calm() || !btn) return;
+    const f = document.createElement("span"); f.className = "floaty"; f.textContent = "+1";
+    btn.appendChild(f); setTimeout(() => f.remove(), 750);
+  }
+  $("ctrPlus").addEventListener("click", () => floatPlus($("ctrPlus")));
+  $("ctrCp").addEventListener("click", () => floatPlus($("ctrCp")));
   $("ctrPlus").onclick = () => tap("b");
   $("ctrTotalClear").onclick = () => { try{ NATIVE.clearTotal(); }catch(e){} nativeCtr(); renderCtr(); };
   $("ctrShop").onclick = () => tap("s");
