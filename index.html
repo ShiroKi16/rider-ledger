@@ -1329,7 +1329,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
       if(e.type === "bal"){ if(e.acct in now) now[e.acct] = e.value; return; }
       if(e.type==="in"){
         if(e.src!=="shop" && "pending" in e) return; // 배민 수입은 정산 기록으로 들어옴
-        add(e.acct, e.src==="shop" ? e.amount : e.amount*0.967);
+        add(e.acct, e.amount); // 처음부터 받은 금액으로 적은 기록 (가게·현금)
       }
       else if(e.type==="settle") add(e.acct, e.amount);
       else if(e.type==="out") add(e.acct, -e.amount);
