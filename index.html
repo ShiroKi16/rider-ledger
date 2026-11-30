@@ -621,7 +621,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
 <script src="ledger-core.js"></script>
 <script>
 (() => {
-  const CATS = ["식비·카페","교통","병원·약","자전거 정비","보험·렌트","장비","통신비","구독","부모님께","쇼핑·여가","게임","기타"];
+  const CATS = LedgerCore.CATS;
   const $ = id => document.getElementById(id);
   // 안드로이드 앱(v2 이상) 안에서 열리면 앱 기능에 연결돼요. 브라우저에서는 null.
   const NATIVE = window.RiderNative || null;
@@ -944,7 +944,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
   const SHOP = () => settings.shopName || "가게";
   // 수입처: 배민(예전 기록은 src가 "baemin"), 쿠팡이츠(2026-10-11 시작), 부모님 가게
   const srcName = s => s === "shop" ? SHOP() : s === "coupang" ? "쿠팡이츠" : "배민";
-  const srcOf = e => e.src === "shop" || e.src === "coupang" ? e.src : "baemin";
+  const srcOf = LedgerCore.srcOf;
   const SRC_CODE = {baemin: "b", coupang: "c", shop: "s"};
 
   // ---------- 백업 ----------
@@ -1349,11 +1349,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
   // ---------- 받을 돈 (배민 정산 대기) ----------
   let settling = false, pendSkip = new Set(), amtTouched = false;
   /** 정산 대기 중인 수입 (src를 주면 그 수입처만) */
-  function pendingList(src){
-    const out = [];
-    Object.values(months).forEach(l => l.forEach(e => { if(e.type==="in" && e.pending && (!src || srcOf(e) === src)) out.push(e); }));
-    return out.sort((a,b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-  }
+  function pendingList(src){ return LedgerCore.pendingList(months, src); }
   /** 정산 대기 기록들이 실제로 들어올 예상 금액 (수입처마다 지난 정산 비율로) */
   const expectOf = list => { const sr = settleRatios(); return list.reduce((a,e) => a + netOf(e, sr).v, 0); };
   const settleMemo = list => [...new Set(list.map(srcOf))].map(srcName).join("·") + ` 정산 ${list.length}건`;
@@ -1456,264 +1452,60 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
   // ---------- 은행 알림 (안드로이드 앱 v2.9 이상) ----------
   // settings.bankMap = [{pkg, kw, acct}]: 이 앱의 알림(+구분 단어)은 이 통장. acct가 ""이면 무시. pkg 없이 app(앱 이름)만 있어도 돼요.
   // settings.bankDone = 잔액 처리 끝난 알림 id, settings.sugDone = 지출 후보 처리 끝난 알림 id
-  // 거래 단어가 없는 알림(토스 주식 뉴스·광고 "삼성전자 ○○원" 등)은 은행 알림으로 보지 않아요 (2026-09-30)
-  const TX_WORD = /입금|출금|승인|결제|이체|잔액|출금가능액|환불|송금|받았|보냈/;
-  // 포인트·캐시백·이벤트 알림("토스페이 결제 혜택으로 775원 받았어요")도 거래가 아니에요
-  const NOISE = /포인트|적립|혜택|캐시백|이벤트|쿠폰|리워드|광고/;
   const bankItems = () => {
     if(!NATIVE || !NATIVE.bankJson) return [];
-    try{ return JSON.parse(NATIVE.bankJson()).filter(it => { const s = (it.title || "") + " " + (it.text || ""); return TX_WORD.test(s) && !NOISE.test(s); }); }catch(e){ return []; }
+    try{ return JSON.parse(NATIVE.bankJson()).filter(LedgerCore.isBankTx); }catch(e){ return []; }
   };
-  /** 이미 내 통장 이체로 적은 거래인지 (반대쪽 통장 알림: 같은 금액, 10분 안) */
-  function xferCovered(it, acct){
-    // 돈 나누기로 미리 적은 이체는 실제 이체가 조금 늦게 해도 같은 거래로 봐요 (하루)
-    return Object.values(months).some(l => l.some(e => e.type === "xfer" && e.amount === it.amount &&
-      (e.from === acct || e.to === acct) &&
-      Math.abs((e.at || 0) - it.t) < ((e.memo || "").startsWith("정산 나누기") ? 86400000 : 600000)));
+  // 은행 알림 판단·처리는 ledger-core.js에 있어요 (tests/bank.test.js로 시험)
+  // 장부를 고치는 함수는 st = {months, settings}를 고쳐요. 끝나면 화면 쪽 변수에 다시 넣어요.
+  function withSt(fn){
+    const st = {months, settings, msgs: []};
+    const r = fn(st);
+    months = st.months; settings = st.settings;
+    if(st.added) demo = false;
+    if(BG()) st.msgs.forEach(x => { splitMsg = bankMsg(x); });
+    return r;
   }
-  /**
-   * 같은 통장·같은 금액의 지출이 3분 안에 이미 적혀 있는지.
-   * MG더뱅킹은 한 출금에 알림을 두 번 보낼 때가 있어서 3,800원이 두 번 적힌 적이 있어요 (2026-10-09).
-   */
-  function sameOutRecorded(it, acct){
-    return it.kind === "out" && Object.values(months).some(l => l.some(e => e.type === "out" && e.acct === acct &&
-      e.amount === it.amount && e.id !== "o" + it.id && Math.abs((e.at || 0) - it.t) < 180000));
+  function bankMsg(x){
+    return x.type === "payout"
+      ? `배민 ${md(x.from)}${x.to !== x.from ? "~" + md(x.to) : ""}분 ` + splitNote(x.amount)
+      : `${x.who} 입금으로 ${x.n ? x.n + "일치 배달을 정산 처리했어요" : "정산금을 기록했어요"}. ` + splitNote(x.amount);
   }
-  /**
-   * 토스로 결제·송금했는데 돈은 연결된 다른 통장(새마을금고 등)에서 빠져나간 경우:
-   * 토스 앱 알림과 그 통장 알림이 같은 금액으로 1~2분 안에 둘 다 와요 (10/12 7,000원이 두 번 적힘).
-   * 다른 통장의 같은 금액 지출이 3분 안에 있으면 그 기록을 돌려줘요.
-   */
-  const isTossApp = pkg => /viva\.republica\.toss/.test(pkg || "");
-  function crossOut(it, acct){
-    for(const l of Object.values(months)) for(const e of l)
-      if(e.type === "out" && e.auto && e.acct !== acct && e.amount === it.amount && Math.abs((e.at || 0) - it.t) < 180000) return e;
-    return null;
-  }
+  function xferCovered(it, acct){ return LedgerCore.xferCovered(it, acct, months); }
+  function sameOutRecorded(it, acct){ return LedgerCore.sameOutRecorded(it, acct, months); }
+  function isTossApp(pkg){ return LedgerCore.isTossApp(pkg); }
+  function crossOut(it, acct){ return LedgerCore.crossOut(it, acct, months); }
   const bankMap = () => settings.bankMap || [];
-  function ruleFor(it){
-    const txt = (it.title || "") + " " + (it.text || "");
-    // 패키지 이름을 모를 때(PC에서 미리 연결)는 앱 이름으로도 맞춰요
-    const rs = bankMap().filter(r => (r.pkg ? r.pkg === it.pkg : !!r.app && r.app === it.app) && (!r.kw || txt.includes(r.kw)));
-    return rs.sort((a,b) => (b.kw ? 1 : 0) - (a.kw ? 1 : 0))[0];
-  }
-  // 실제 케이뱅크 알림 (2026-09-26): "승인 3,500원 코아 식자재마트 카드(5222) | 09/26 15:52 출금가능액 79,166원"
-  const CARD_PAY = /승인|결제/;
-  // "출금 19,384원 토스페이 | 생활통장(6823) 잔액 43,257원"처럼 간편결제로 빠져나간 건 결제로 봐요 (2026-09-29 확인)
-  const PAY_OUT = /토스페이|카카오페이|네이버페이|페이코|PAYCO|스마일페이|SSG\s*PAY|쿠페이|쿠팡페이|삼성페이|애플페이/;
-  const isPayment = txt => CARD_PAY.test(txt) || (/출금/.test(txt) && PAY_OUT.test(txt));
-  const NOT_CARD = /승인\s*취소|결제\s*취소|환불/;
-  function balanceOf(txt){
-    const m = txt.match(/(?:잔액|출금가능액|출금\s*가능\s*금액|이용가능금액|잔고)\s*:?\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,9})\s*원/);
-    return m ? Number(m[1].replace(/,/g, "")) : null;
-  }
-  /** 알림에서 가게 이름 뽑기: "승인 3,500원 <가게> 카드(…)" */
-  function merchantOf(txt){
-    const m = txt.match(/(?:승인|결제|출금)\s*[0-9,]+\s*원\s*(.+?)\s*(?:카드\s*\(|\||출금가능액|잔액|$)/);
-    return m ? m[1].replace(/\s*(일시불|체크|할부.*)$/, "").trim().slice(0, 30) : "";
-  }
-  /** 가게 이름으로 분류 추측: 한 번 고쳐준 가게는 그대로 기억해요 */
-  function guessCat(shop){
-    const learned = (settings.merchantCat || {})[shop];
-    if(learned && CATS.includes(learned)) return learned;
-    const rules = [
-      [/마트|식자재|편의점|GS25|지에스25|CU|씨유|세븐일레븐|이마트24|아이스크림|디저트|과자|제과|떡|도넛|와플|이마트|홈플러스|롯데마트|카페|커피|스타벅스|메가|컴포즈|이디야|빽다방|식당|김밥|분식|치킨|피자|버거|맥도날드|롯데리아|베이커리|빵|국밥|배달의민족|쿠팡이츠|요기요/, "식비·카페"],
-      [/교통|버스|지하철|택시|티머니|캐시비|코레일|SRT|고속|시외/, "교통"],
-      [/의원|병원|약국|치과|한의원|의료|클리닉|안과|피부과/, "병원·약"],
-      [/닭강정|강정|떡볶이|순대|족발|보쌈|중국집|반점|돈까스|냉면|국수|분식|도시락|샌드위치|호프/, "식비·카페"],
-      [/볼링|볼러|노래|코인노래|PC방|피씨방|당구|오락|영화|CGV|메가박스|롯데시네마|방탈출/, "쇼핑·여가"],
-      [/자전거|바이크|사이클|정비/, "자전거 정비"],
-      [/보험|렌트|리스|생명|화재|손해|라이프/, "보험·렌트"],
-      [/SKT|KT|LG\s*U|통신|알뜰폰/, "통신비"],
-      [/넷플릭스|유튜브|YouTube|Google|구글|Claude|Anthropic|멜론|스포티파이|MYBOX|톡클라우드|구독/, "구독"],
-      [/게임|스팀|Steam|닌텐도|플레이스테이션|넥슨|엔씨|넷마블/, "게임"],
-      [/올리브영|다이소|무신사|쿠팡|11번가|G마켓|옥션|네이버페이/, "쇼핑·여가"]
-    ];
-    for(const [re, c] of rules) if(re.test(shop)) return c;
-    return "기타";
-  }
-  /**
-   * 금액이 고정지출과 똑같고 결제일 앞뒤 이틀 안이면 그 고정지출의 분류.
-   * 카카오페이체크카드로 새마을금고에서 빠진 구독료는 알림에 가게 이름 없이 "MG새마을금고"로만 와서
-   * 기타로 쌓였어요 (2026-11 결산에서 확인).
-   */
-  function catByFixed(amount, date){
-    const day = Number((date || "").slice(8));
-    const f = ((BG() || {}).fixed || []).find(f => f.amount && f.day && f.amount === amount && Math.abs(day - f.day) <= 2);
-    if(!f) return "";
-    const c = fixedCat(f.name) || guessCat(f.name);
-    return c !== "기타" ? c : "";
-  }
+  function ruleFor(it){ return LedgerCore.ruleFor(it, settings); }
+  function isPayment(txt){ return LedgerCore.isPayment(txt); }
+  const NOT_CARD = LedgerCore.NOT_CARD;
+  function balanceOf(txt){ return LedgerCore.balanceOf(txt); }
+  function merchantOf(txt){ return LedgerCore.merchantOf(txt); }
+  function guessCat(shop){ return LedgerCore.guessCat(shop, settings); }
+  function catByFixed(amount, date){ return LedgerCore.catByFixed(amount, date, settings); }
   /** 이미 기타로 적힌 지출 중 고정지출과 맞는 건 분류를 고쳐요. 바꿨으면 true */
-  function fixCatsByFixed(){
-    let changed = false;
-    for(const m in months) months[m] = months[m].map(e => {
-      if(e.type !== "out" || e.cat !== "기타") return e;
-      const c = catByFixed(e.amount, e.date);
-      if(!c) return e;
-      changed = true; return {...e, cat: c};
-    });
-    return changed;
-  }
-
-  // 배민 정산금은 "우아한청년들" 이름으로 들어와요 (2026-09-25 토스 내역에서 확인)
-  const BAEMIN_PAYER = /우아한청년들|우아한형제들|배달의민족/;
-  // 쿠팡이츠 정산금 입금자명은 아직 확인 전이에요 (2026-10-11). 첫 입금 알림을 보고 맞춰요.
-  const COUPANG_PAYER = /쿠팡\s*이츠|CPEATS|씨피이츠/i;
-  /** 잔액이 적힌 알림으로 통장 잔액을 맞추고, 배민 정산 입금이면 알아서 정산해요. 바뀐 게 있으면 true */
+  function fixCatsByFixed(){ return withSt(st => LedgerCore.fixCatsByFixed(st)); }
+  const BAEMIN_PAYER = LedgerCore.BAEMIN_PAYER, COUPANG_PAYER = LedgerCore.COUPANG_PAYER;
+  /** 잔액이 적힌 알림으로 통장 잔액을 맞추고, 정산 입금이면 알아서 정산해요. 바뀐 게 있으면 true */
   function processBank(){
-    const deduped = dedupeSettles() | fixCatsByFixed();
-    if(deduped) saveLocal();
-    const paid = processPayouts() || deduped;
-    const items = bankItems(); if(!items.length) return paid;
-    const done = new Set(settings.bankDone || []);
-    let changed = false;
-    items.slice().sort((a,b) => a.t - b.t).forEach(it => {
-      if(done.has(it.id)) return;
-      const r = ruleFor(it); if(!r) return;   // 어느 통장인지 아직 몰라요
-      done.add(it.id); changed = true;
-      if(!r.acct || it.t <= (settings.baseAt || 0)) return;
-      const d = ymd(new Date(it.t)), m = d.slice(0,7);
-      const txt = (it.title || "") + " " + (it.text || "");
-      if(it.kind === "in" && it.amount > 0 && BAEMIN_PAYER.test(txt)) autoSettle(it, r.acct, "baemin");
-      // 쿠팡이츠 정산금: 보낸 사람에 "쿠팡"이 들어가고, 정산 대기 중인 쿠팡이츠 배달과 금액이 맞으면 정산
-      // (쿠팡 쇼핑 환불도 "쿠팡"으로 들어와서, "쿠팡이츠"라고 확실히 적힌 게 아니면 금액이 맞을 때만)
-      else if(it.kind === "in" && it.amount > 0 && /쿠팡/.test(payerOf(txt) || txt) && !(settings.sugDone || []).includes(it.id) &&
-        autoSettle(it, r.acct, "coupang", COUPANG_PAYER.test(txt))) settings = {...settings, sugDone: [...(settings.sugDone || []), it.id].slice(-400)};
-      // 한 번 "가게 배달비"로 정한 사람이 보낸 돈은 자동으로 가게 수입
-      else if(it.kind === "in" && it.amount > 0 && (settings.shopPayers || []).includes(payerOf(txt)) && !(settings.sugDone || []).includes(it.id)) shopDeposit(it, r.acct);
-      // 카드 승인·결제는 바로 지출로 (이체·출금은 내 통장끼리일 수 있어서 후보로 물어봐요)
-      if(it.kind === "out" && it.amount > 0 && isPayment(txt) && !NOT_CARD.test(txt) && !(settings.sugDone || []).includes(it.id) && !sameOutRecorded(it, r.acct)){
-        const shop = merchantOf(txt);
-        // 토스 결제 + 연결 통장 출금 = 한 번 쓴 돈. 실제로 돈이 빠진 통장(토스 아닌 쪽) 기록만 남겨요.
-        const twin = crossOut(it, r.acct);
-        if(twin && isTossApp(it.pkg)){
-          // 가게 이름은 토스 알림에만 있을 때가 많아서 남겨 둔 기록에 옮겨 줘요
-          if(shop && !twin.shop) for(const mm in months) months[mm] = months[mm].map(x => x === twin ? {...x, shop, memo: shop, cat: guessCat(shop)} : x);
-        } else {
-          if(twin && isTossApp(twin.pkg)) for(const mm in months) months[mm] = months[mm].filter(x => x !== twin);
-          const nm = shop || (twin && twin.shop) || "";
-          const gc = guessCat(nm);
-          months[m] = [...(months[m]||[]), {id: "o" + it.id, type: "out", date: d, amount: it.amount, acct: r.acct, cat: gc === "기타" ? (catByFixed(it.amount, d) || gc) : gc,
-            at: it.t, memo: nm || it.app, auto: true, shop: nm, pkg: it.pkg}];
-        }
-        settings = {...settings, sugDone: [...(settings.sugDone || []), it.id].slice(-400)};
-        demo = false;
-      }
-      const bal = it.balance != null ? it.balance : balanceOf(txt);
-      if(bal != null) months[m] = [...(months[m]||[]), {id: "bal" + it.id, type: "bal", acct: r.acct, value: bal, at: it.t + 1, date: d, memo: it.app}];
-    });
-    if(!changed) return paid;
-    settings = {...settings, bankDone: [...done].slice(-400)};
-    saveLocal();
-    return true;
+    const changed = withSt(st => LedgerCore.processBank(st, bankItems(), payoutItems(), Date.now()));
+    if(changed) saveLocal();
+    return changed;
   }
 
   // ---------- 배민 정산 내역 (배민커넥트 "정산 내역" 화면에서 읽은 기간·금액·상태) ----------
   const payoutItems = () => { if(!NATIVE || !NATIVE.payoutJson) return []; try{ return JSON.parse(NATIVE.payoutJson()); }catch(e){ return []; } };
-  /** "지급완료"된 기간의 정산 대기 배달을 실제 받은 금액으로 정산해요. 바뀐 게 있으면 true */
   function processPayouts(){
-    const done = new Set(settings.payoutDone || []);
-    let changed = false;
-    payoutItems().forEach(p => {
-      const key = p.from + "~" + p.to;
-      if(p.status !== "지급완료" || done.has(key)) return;
-      done.add(key); changed = true;
-      // 그 기간에 아직 정산 안 된 배민 수입만 (은행 알림으로 이미 정산했거나, 가계부 쓰기 전 기간이면 건너뛰어요)
-      const list = pendingList("baemin").filter(e => e.date >= p.from && e.date <= p.to);
-      if(!list.length) return;
-      // 은행 알림(우아한청년들 입금)으로 같은 금액이 이미 들어와 있으면, 새로 적지 말고 그 입금에 배달만 연결해요
-      // (10/20 4,667원이 은행 알림 + 정산 내역 화면으로 두 번 적힌 적이 있어요)
-      const twin = orphanSettle(p.amount);
-      if(twin){
-        const ids = new Set(list.map(e => e.id));
-        for(const mm in months) if(months[mm].some(e => ids.has(e.id))) months[mm] = months[mm].map(e => ids.has(e.id) ? {...e, pending: false, settleId: twin.id} : e);
-        return;
-      }
-      settleEntries(list, p.amount, payoutId(), Date.now(), "p" + key.replace(/[^0-9]/g, ""),
-        `배민 정산 ${md(p.from)}${p.to !== p.from ? "~" + md(p.to) : ""} (정산 내역 화면)`);
-      if(BG()) splitMsg = `배민 ${md(p.from)}${p.to !== p.from ? "~" + md(p.to) : ""}분 ` + splitNote(p.amount);
-    });
-    if(changed){ settings = {...settings, payoutDone: [...done].slice(-200)}; saveLocal(); }
+    const changed = withSt(st => LedgerCore.processPayouts(st, payoutItems(), Date.now()));
+    if(changed) saveLocal();
     return changed;
   }
-  /** 최근 5일 안에 같은 금액으로 들어왔는데 연결된 배달이 없는 정산 기록 */
-  function orphanSettle(amount){
-    const linked = new Set(); Object.values(months).forEach(l => l.forEach(e => { if(e.settleId) linked.add(e.settleId); }));
-    for(const l of Object.values(months)) for(const e of l)
-      if(e.type === "settle" && e.amount === amount && !linked.has(e.id) && Date.now() - (e.at || 0) < 5 * 86400000) return e;
-    return null;
-  }
-  /** 같은 금액 정산이 하루 안에 두 번 적혔고 하나는 연결된 배달이 없으면, 빈 쪽을 지워요 (예전 중복 정리) */
-  function dedupeSettles(){
-    const linked = new Set(); Object.values(months).forEach(l => l.forEach(e => { if(e.settleId) linked.add(e.settleId); }));
-    const settles = Object.values(months).flat().filter(e => e.type === "settle");
-    const drop = new Set();
-    settles.forEach(a => { if(linked.has(a.id) || drop.has(a.id)) return;
-      if(settles.some(b => b !== a && !drop.has(b.id) && b.amount === a.amount && Math.abs((b.at || 0) - (a.at || 0)) < 86400000 && linked.has(b.id))) drop.add(a.id); });
-    if(!drop.size) return false;
-    for(const mm in months) months[mm] = months[mm].filter(e => !drop.has(e.id));
-    return true;
-  }
-  /** 정산 대기 기록들을 정산 처리하고, 받은 금액을 통장에 더하는 정산 기록을 남겨요 */
-  function settleEntries(list, amount, acct, at, sid, memo){
-    const ids = new Set(list.map(e => e.id));
-    for(const mm in months){
-      if(months[mm].some(e => ids.has(e.id))) months[mm] = months[mm].map(e => ids.has(e.id) ? {...e, pending: false, settleId: sid} : e);
-    }
-    const d = ymd(new Date(at)), m = d.slice(0,7);
-    months[m] = [...(months[m]||[]), {id: sid, type: "settle", date: d, amount, acct, at, auto: true, memo}];
-    demo = false;
-  }
-
-  /**
-   * 정산금 입금 → 그 수입처의 정산 대기 기록 중 금액이 맞는 만큼 정산 처리.
-   * sure = 보낸 사람이 확실한지 (아니면 금액이 맞을 때만 정산하고 false를 돌려줘요)
-   */
-  function autoSettle(it, acct, src, sure = true){
-    const A = it.amount, who = src === "coupang" ? "쿠팡이츠" : "우아한청년들";
-    // 이미 [정산 들어왔어요]로 같은 금액을 적어 뒀으면 건너뛰어요
-    const dup = Object.values(months).some(l => l.some(e => e.type === "settle" && e.amount === A && Math.abs((e.at || 0) - it.t) < 3 * 86400000));
-    if(dup) return true;
-    // 오래된 배달부터 더해 가며, 떼는 비율을 곱한 합이 입금액과 가장 가까운 지점까지 묶어요
-    const list = pendingList(src);
-    let best = 0, bestDiff = Infinity, sum = 0;
-    const nr = netRatio(src);
-    list.forEach((e, i) => { sum += e.amount; const diff = Math.abs(sum * nr - A); if(diff < bestDiff){ bestDiff = diff; best = i + 1; } });
-    if(best && bestDiff > A * 0.2) best = 0; // 너무 안 맞으면 묶지 않고 돈만 기록
-    if(!best && !sure) return false;        // 쿠팡 쇼핑 환불일 수도 있어서 확인할 거래로 남겨요
-    const ids = new Set(list.slice(0, best).map(e => e.id));
-    const sid = "s" + it.id;
-    for(const mm in months){
-      if(months[mm].some(e => ids.has(e.id))) months[mm] = months[mm].map(e => ids.has(e.id) ? {...e, pending: false, settleId: sid} : e);
-    }
-    const d = ymd(new Date(it.t)), m = d.slice(0,7);
-    months[m] = [...(months[m]||[]), {id: sid, type: "settle", date: d, amount: A, acct, at: it.t, auto: true,
-      memo: `${srcName(src)} 정산 (${who}) ${ids.size}건`}];
-    if(BG()) splitMsg = `${who} 입금으로 ${ids.size ? ids.size + "일치 배달을 정산 처리했어요" : "정산금을 기록했어요"}. ` + splitNote(A);
-    return true;
-  }
-  // ---------- 가게 배달비 입금 (2026-10-04) ----------
-  // 부모님 가게 배달비는 은행 이체로 들어와요: "MG새마을금고 [입금] 3,000원 9002-… 잔액 49,475원 10/04 19:14 <보낸 사람>"
-  /** 알림 끝에 붙는 보낸 사람 이름 */
-  function payerOf(txt){
-    const m = (txt || "").trim().match(/\d{1,2}:\d{2}\s+([^\s\d|]{2,12})\s*$/);
-    return m ? m[1] : "";
-  }
-  /** 가게 배달비 입금: 이미 같은 날 같은 금액으로 적은 가게 수입이 있으면 그걸로 보고, 없으면 새로 적어요 */
-  function shopDeposit(it, acct){
-    const d = ymd(new Date(it.t)), m = d.slice(0,7);
-    const near = s => Math.abs(Date.parse(s) - Date.parse(d)) <= 86400000;
-    let hit = null;
-    for(const mm in months){
-      const e = months[mm].find(e => e.type === "in" && e.src === "shop" && !e.bankId && e.amount === it.amount && near(e.date));
-      if(e){ hit = e; months[mm] = months[mm].map(x => x === e ? {...x, bankId: it.id} : x); break; }
-    }
-    if(!hit) months[m] = [...(months[m]||[]), {id: "sh" + it.id, type: "in", src: "shop", date: d, amount: it.amount, acct,
-      at: it.t, bankId: it.id, auto: true, memo: "입금 · " + (payerOf(it.title + " " + it.text) || it.app)}];
-    settings = {...settings, sugDone: [...(settings.sugDone || []), it.id].slice(-400)};
-    demo = false;
-  }
+  function orphanSettle(amount){ return LedgerCore.orphanSettle(months, amount, Date.now()); }
+  function dedupeSettles(){ return withSt(st => LedgerCore.dedupeSettles(st)); }
+  function settleEntries(list, amount, acct, at, sid, memo){ withSt(st => LedgerCore.settleEntries(st, list, amount, acct, at, sid, memo)); }
+  function autoSettle(it, acct, src, sure = true){ return withSt(st => LedgerCore.autoSettle(st, it, acct, src, sure)); }
+  function payerOf(txt){ return LedgerCore.payerOf(txt); }
+  function shopDeposit(it, acct){ withSt(st => LedgerCore.shopDeposit(st, it, acct)); }
   const hm = t => { const d = new Date(t); return `${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   function renderBank(){
     const panel = $("bankPanel"); if(!panel) return;
@@ -2097,29 +1889,10 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
 
   // ---------- 실수령 비율 ----------
   // 배민은 3.3% 말고도 보험료 등을 떼고 줘요. 지난 정산에서 실제로 받은 비율을 써요 (9/23~9/27: 89,530 → 83,573).
-  function settleRatios(){
-    const gross = {}, srcOfSid = {};
-    Object.values(months).forEach(l => l.forEach(e => { if(e.type === "in" && e.settleId){ gross[e.settleId] = (gross[e.settleId] || 0) + e.amount; srcOfSid[e.settleId] = srcOf(e); } }));
-    const bySid = {}, by = {}; let g = 0, a = 0;
-    Object.values(months).forEach(l => l.forEach(e => {
-      if(e.type === "settle" && gross[e.id]){
-        bySid[e.id] = Math.min(1, e.amount / gross[e.id]); g += gross[e.id]; a += e.amount;
-        const s = by[srcOfSid[e.id]] || (by[srcOfSid[e.id]] = {g: 0, a: 0}); s.g += gross[e.id]; s.a += e.amount;
-      }
-    }));
-    const avg = g > 0 ? Math.min(1, a / g) : 0.967;
-    // 수입처마다 떼는 비율이 달라요. 아직 정산을 한 번도 안 받은 수입처는 전체 평균으로 추정해요.
-    const bySrc = {}; for(const k in by) bySrc[k] = Math.min(1, by[k].a / by[k].g);
-    return {bySid, avg, bySrc};
-  }
-  const netRatio = s => { const r = settleRatios(); return (s && r.bySrc[s]) || r.avg; };
-  /** 수입 기록 한 건이 실제로 통장에 들어오는(올) 금액. est = 아직 정산 전이라 추정인지 */
-  function netOf(e, sr){
-    if(e.src === "shop") return {v: e.amount, est: false};
-    if(e.settleId && sr.bySid[e.settleId]) return {v: e.amount * sr.bySid[e.settleId], est: false};
-    if(e.pending) return {v: e.amount * (sr.bySrc[srcOf(e)] || sr.avg), est: true};
-    return {v: e.amount, est: false}; // 처음부터 입금액으로 적은 기록
-  }
+  // 정산 비율·은행 알림 처리는 ledger-core.js에 있어요 (tests/로 시험)
+  function settleRatios(){ return LedgerCore.settleRatios(months); }
+  function netRatio(s){ return LedgerCore.netRatio(months, s); }
+  function netOf(e, sr){ return LedgerCore.netOf(e, sr); }
 
   function renderWeeks(es){
     const n = daysIn(view), [y,mo] = view.split("-").map(Number);
