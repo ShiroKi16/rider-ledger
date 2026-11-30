@@ -25,6 +25,9 @@
 - 사용자가 화면을 단순하게 유지하길 원해요. 매일 보는 화면은 단순하게, 자동·백그라운드 기능 위주로.
 
 ## 테스트
+- 계산 로직은 `ledger-core.js`(화면 없이 `months`·`settings`만 받는 함수, 브라우저에선 `window.LedgerCore`)로 옮기는 중이에요. 지금까지: `acctBalances`·`afterBase`·`payoutId`. `index.html`에는 같은 이름의 얇은 함수만 남겨요.
+- 자동 테스트: `node --test tests/` (가짜 데이터만). 계산을 고치면 테스트도 같이 고치거나 추가하세요.
+- 새 `.js` 파일을 추가하면 `sw.js`의 `FILES`에도 넣으세요 (`.js`는 네트워크 우선으로 받아요).
 - 로컬 서버: `.claude/launch.json`의 `ledger` (PowerShell HttpListener, 포트 8765).
 - 폰 기능은 가짜 `window.RiderNative`를 넣어서 시험해요 (`ledger-tester` 에이전트 참고). 테스트 후 localStorage는 비우세요.
 - 사용자의 실제 가계부(로그인된 사이트)는 분석·변경을 요청받았을 때만 열고, 비밀번호는 절대 입력하지 않아요.

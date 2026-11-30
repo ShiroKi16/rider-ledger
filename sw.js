@@ -4,7 +4,7 @@
 const VERSION = "2026-11-28.5";
 const SHELL = `shell-${VERSION}`;
 const FONTS = "fonts";
-const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png"];
+const FILES = ["./", "./index.html", "./ledger-core.js", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png"];
 
 self.addEventListener("install", e => {
   // 기다리지 않고 바로 새 버전으로 교체 (열려 있던 화면은 자동으로 새로고침됨)
@@ -70,7 +70,7 @@ self.addEventListener("fetch", e => {
     e.respondWith(networkFirst(req, "./index.html"));
     return;
   }
-  if (url.pathname.endsWith(".webmanifest")) {
+  if (url.pathname.endsWith(".webmanifest") || url.pathname.endsWith(".js")) {
     e.respondWith(networkFirst(req));
     return;
   }
