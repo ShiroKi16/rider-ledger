@@ -149,6 +149,11 @@ input.money{font-family:var(--mono);font-size:18px;font-weight:600}
 .cat .track i{display:block;height:100%;background:color-mix(in srgb,var(--muted) 45%,var(--sunk))}
 .cat:first-child .track i{background:var(--out)}
 .cat span:last-child{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.wage .cat .track i{background:color-mix(in srgb,var(--muted) 45%,var(--sunk))}
+.wage .cat.best .track i{background:var(--in)}
+.wage .cat.few{opacity:.45}
+.wage h3{font-size:13px;font-weight:600;color:var(--muted);margin:14px 0 8px}
+.wage #wageNote{margin-top:12px}
 .empty{color:var(--muted);font-size:14px;margin:0}
 
 /* entries */
@@ -525,6 +530,16 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
       <section class="panel" aria-labelledby="ctH">
         <h2 id="ctH">어디에 썼나</h2>
         <div class="cats" id="cats"></div>
+      </section>
+
+      <section class="panel wage" aria-labelledby="wgH">
+        <h2 id="wgH">언제 나가면 좋을까</h2>
+        <p class="hint" id="wageSum"></p>
+        <h3>요일별 시간당</h3>
+        <div class="cats" id="wageDay"></div>
+        <h3>시간대별 시간당</h3>
+        <div class="cats" id="wageHour"></div>
+        <p class="hint" id="wageNote"></p>
       </section>
 
       <section class="panel" id="ridePanel" aria-labelledby="rdH" hidden>
@@ -1165,6 +1180,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
     renderCats(outs, tOut);
     renderList(es);
     renderRide(es);
+    renderWage();
   }
 
   // ---------- 자전거 주행 (앱 v2.16, 2026-10-13) ----------
@@ -1937,6 +1953,25 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
       (saveIds.size ? " 모은 돈은 저축·비상금·청약 통장으로 옮긴 돈, 남은 돈은 번 돈 − 쓴 돈 − 모은 돈이에요. 정산금은 다음 주에 들어와서 모으기 때문에, 한 주만 보면 마이너스일 수 있어요. 달 합계를 봐주세요." : " 남은 돈은 번 돈 − 쓴 돈이에요.");
   }
 
+  // ---------- 진짜 시급 (2026-11-30): 실제로 받는 돈 ÷ 일한 시간, 전체 기록 기준 ----------
+  function renderWage(){
+    const r = LedgerCore.wageStats(months), W = ["일","월","화","수","목","금","토"];
+    if(!r.days){ $("wageSum").textContent = "운행 시간을 적은 배달 기록이 쌓이면 요일·시간대별 시급을 보여줘요."; $("wageDay").innerHTML = $("wageHour").innerHTML = ""; $("wageNote").textContent = ""; return; }
+    $("wageSum").innerHTML = `지금까지 ${r.days}일 · ${Math.round(r.hours)}시간, 실제로 받는 돈 기준 시간당 <b class="num">${won(r.rate)}</b>` +
+      (r.cost ? ` · 자전거 정비·장비 ${won(r.cost)}을 빼면 <b class="num">${won(r.rateAfterCost)}</b>` : "");
+    const rows = (list, label, enough) => {
+      const ok = list.filter(enough), max = Math.max(1, ...list.map(o => o.rate));
+      const top = ok.slice().sort((a,b) => b.rate - a.rate).slice(0, 2);
+      return list.map(o => `<div class="cat${top.includes(o) ? " best" : ""}${ok.includes(o) ? "" : " few"}"><span>${label(o)}</span><div class="track"><i style="width:${o.rate/max*100}%"></i></div><span>${o.rate ? won(o.rate) : "-"}</span></div>`).join("");
+    };
+    const order = [1,2,3,4,5,6,0].map(w => r.byDay[w]);
+    $("wageDay").innerHTML = rows(order, o => `${W[o.w]} <small>${o.days}일</small>`, o => o.days >= 2);
+    const hrs = r.byHour.filter(o => o.hours >= 0.5);
+    $("wageHour").innerHTML = r.slotDays >= 3 && hrs.length ? rows(hrs, o => `${o.h}시`, o => o.hours >= 2) : "";
+    $("wageNote").textContent = (r.slotDays >= 3 ? "시간대는 카운터로 저장한 " + r.slotDays + "일 기록 기준이에요. " : `시간대별 시급은 카운터로 퇴근 정리한 날이 3일 쌓이면 보여요 (지금 ${r.slotDays}일). `) +
+      "초록색이 가장 잘 버는 때, 흐린 줄은 기록이 아직 적어요. 정산 전인 날은 지난 정산 비율로 추정해요.";
+  }
+
   function renderCats(outs, total){
     const by = {}; outs.forEach(e => by[e.cat||"기타"] = (by[e.cat||"기타"]||0) + e.amount);
     const rows = Object.entries(by).sort((a,b)=>b[1]-a[1]);
@@ -2278,7 +2313,13 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
       e.type = "xfer"; e.from = from; e.to = to; lastTo(to);
     } else {
       e.acct = $("fAcct").value;
-      if(mode==="in"){ e.src = src; if(src!=="shop") e.pending = true; const c = Number($("fCnt").value), h = Number($("fHrs").value); if(c) e.count = c; if(h) e.hours = h; }
+      if(mode==="in"){ e.src = src; if(src!=="shop") e.pending = true; const c = Number($("fCnt").value), h = Number($("fHrs").value); if(c) e.count = c; if(h) e.hours = h;
+        // 진짜 시급의 시간대 분석용: 카운터로 저장하면 시간대별 건수와 근무 시작~끝을 같이 남겨요
+        if(fromCounter === src && src !== "shop" && date === ctr.date && ctr.log.length){
+          const sl = LedgerCore.slotsOf(ctr.log, SRC_CODE[src]); if(Object.keys(sl).length) e.slots = sl;
+          if(h) e.span = [ctr.log[0].t, Date.now()];
+        }
+      }
       else { e.cat = cat; lastOut(e.acct); }
     }
     if(demo) demo = false;
