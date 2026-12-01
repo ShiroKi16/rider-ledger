@@ -92,8 +92,31 @@
   const xferTo = (months, id, now) => monthList(months, now).filter(e => e.type === "xfer" && e.to === id).reduce((a, e) => a + e.amount, 0);
   // 청약: 이번 달 이체로 넣었거나, "넣었어요"를 체크했으면 넣은 걸로 봐요 (자동이체로 이미 빠져나간 경우)
   const HOUSING_KEY = "__청약";
-  const housingIn = (months, settings, now) => paidChecks(settings, now).includes(HOUSING_KEY)
-    ? (BG(settings).housingMonthly || 0) : xferTo(months, (BG(settings).roles || {}).housing, now);
+  // 청약 자동이체: budget.housingAuto = {from: "savings" 같은 역할, day: 10} → 매달 그날 그 통장에서 청약 통장으로 빠져나가요
+  const housingVia = settings => {
+    const b = BG(settings), a = b.housingAuto, id = a && (b.roles || {})[a.from];
+    return id && a.day >= 1 && a.day <= 28 && id !== (b.roles || {}).housing ? id : null;
+  };
+  const housingIn = (months, settings, now) => {
+    if (paidChecks(settings, now).includes(HOUSING_KEY)) return BG(settings).housingMonthly || 0;
+    const via = housingVia(settings);
+    // 자동이체 통장으로 미리 보낸 청약 몫도 넣은 걸로 봐요
+    const pre = via ? monthList(months, now).filter(e => e.type === "xfer" && e.to === via && e.memo === "정산 나누기 · 청약").reduce((a, e) => a + e.amount, 0) : 0;
+    return xferTo(months, (BG(settings).roles || {}).housing, now) + pre;
+  };
+  /** 자동이체 날이 지났는데 이번 달 청약 이체 기록이 없으면 그날 날짜로 적어요. 바뀌면 true */
+  function housingAutoXfer(st, now) {
+    const D = now instanceof Date ? now : new Date(now), b = BG(st.settings), via = housingVia(st.settings);
+    const to = (b.roles || {}).housing, amt = b.housingMonthly || 0;
+    if (!via || !to || !amt || D.getDate() < b.housingAuto.day) return false;
+    const m = curMonth(D), id = "hs" + m;
+    if ((st.months[m] || []).some(e => e.id === id) || paidChecks(st.settings, D).includes(HOUSING_KEY) || xferTo(st.months, to, D) >= amt) return false;
+    const day = b.housingAuto.day;
+    st.months = { ...st.months, [m]: [...(st.months[m] || []), { id, type: "xfer", date: m + "-" + pad(day), amount: amt, from: via, to,
+      at: new Date(D.getFullYear(), D.getMonth(), day).getTime(), memo: "청약 자동이체", auto: true }] };
+    st.added = true;
+    return true;
+  }
 
   // 나누는 날: budget.splitWeekday = 0(일)~6(토)이면 매주, 없으면 매달 splitDays(기본 9·19일)
   const splitDays = settings => ((BG(settings).splitDays || []).filter(d => d >= 1 && d <= 28).length ? BG(settings).splitDays : [9, 19]).slice().sort((a, c) => a - c);
@@ -266,7 +289,7 @@
   function xferCovered(it, acct, months) {
     return Object.values(months || {}).some(l => l.some(e => e.type === "xfer" && e.amount === it.amount &&
       (e.from === acct || e.to === acct) &&
-      Math.abs((e.at || 0) - it.t) < ((e.memo || "").startsWith("정산 나누기") ? DAY : 600000)));
+      Math.abs((e.at || 0) - it.t) < (/^(정산 나누기|청약 자동이체)/.test(e.memo || "") ? DAY : 600000)));
   }
   /** 같은 통장·같은 금액의 지출이 3분 안에 이미 적혀 있는지 (은행이 한 출금에 알림을 두 번 보낼 때가 있어요) */
   function sameOutRecorded(it, acct, months) {
@@ -503,7 +526,7 @@
     CATS, isBankTx, xferCovered, sameOutRecorded, isTossApp, crossOut, ruleFor, isPayment, NOT_CARD, balanceOf, merchantOf, payerOf,
     guessCat, catByFixed, fixCatsByFixed, dedupeSettles, settleEntries, orphanSettle, autoSettle, shopDeposit, processPayouts,
     BAEMIN_PAYER, COUPANG_PAYER, processBank,
-    fixedCat, fixedStatus, fixedTotal, fixedPaid, fixedNeed, xferTo, housingIn, HOUSING_KEY,
+    fixedCat, fixedStatus, fixedTotal, fixedPaid, fixedNeed, xferTo, housingIn, HOUSING_KEY, housingVia, housingAutoXfer,
     splitDays, splitWeekday, splitSchedule, lastSplitAt, splitPool, fixedDueBeforeNext, computeSplit,
     WORK_CATS, wageStats, slotsOf,
   };

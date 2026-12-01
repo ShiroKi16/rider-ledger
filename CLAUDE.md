@@ -25,7 +25,7 @@
 - 사용자가 화면을 단순하게 유지하길 원해요. 매일 보는 화면은 단순하게, 자동·백그라운드 기능 위주로.
 
 ## 테스트
-- 계산 로직은 `ledger-core.js`(화면 없이 `months`·`settings`만 받는 함수, 브라우저에선 `window.LedgerCore`)로 옮기는 중이에요. 지금까지: 잔액(`acctBalances`·`afterBase`·`payoutId`), 돈 나누기(`computeSplit`·`splitPool`·`splitSchedule`·`fixedStatus`·`fixedDueBeforeNext` 등, 오늘 날짜 `now`를 인자로 받음), 정산 비율(`settleRatios`·`pendingList`), 진짜 시급(`wageStats`: 요일·시간대별 실수령 ÷ 운행 시간, 시간대는 카운터로 저장한 수입의 `slots`{시:건수}·`span`[시작,끝]), 은행 알림(`processBank`·`processPayouts`·`autoSettle`·`shopDeposit`·중복 방지·분류). 장부를 고치는 함수는 `st = {months, settings}`를 고치고 `index.html`의 `withSt()`가 화면 변수에 다시 넣고 저장해요. `index.html`에는 같은 이름의 얇은 함수만 남겨요.
+- 계산 로직은 `ledger-core.js`(화면 없이 `months`·`settings`만 받는 함수, 브라우저에선 `window.LedgerCore`)로 옮기는 중이에요. 지금까지: 잔액(`acctBalances`·`afterBase`·`payoutId`), 돈 나누기(`computeSplit`·`splitPool`·`splitSchedule`·`fixedStatus`·`fixedDueBeforeNext` 등, 오늘 날짜 `now`를 인자로 받음), 정산 비율(`settleRatios`·`pendingList`), 청약 자동이체(`housingAutoXfer`: `budget.housingAuto={from:역할,day}`면 그날 그 통장→청약 이체를 id `hs`+월로 한 번 적고, 나누기의 청약 몫은 그 통장으로), 진짜 시급(`wageStats`: 요일·시간대별 실수령 ÷ 운행 시간, 시간대는 카운터로 저장한 수입의 `slots`{시:건수}·`span`[시작,끝]), 은행 알림(`processBank`·`processPayouts`·`autoSettle`·`shopDeposit`·중복 방지·분류). 장부를 고치는 함수는 `st = {months, settings}`를 고치고 `index.html`의 `withSt()`가 화면 변수에 다시 넣고 저장해요. `index.html`에는 같은 이름의 얇은 함수만 남겨요.
 - 자동 테스트: `node --test tests/` (가짜 데이터만). 계산을 고치면 테스트도 같이 고치거나 추가하세요.
 - 새 `.js` 파일을 추가하면 `sw.js`의 `FILES`에도 넣으세요 (`.js`는 네트워크 우선으로 받아요).
 - 로컬 서버: `.claude/launch.json`의 `ledger` (PowerShell HttpListener, 포트 8765).
