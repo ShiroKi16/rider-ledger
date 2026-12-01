@@ -1807,7 +1807,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
           ${row("저축 → " + esc(nm(r.savings)), sp.sv)}
           ${row("용돈 → " + esc(nm(r.allowance)), sp.al)}
         </div>
-        ${emViaSavings() && sp.em > 0 ? `<p class="hint">비상금은 <b>${esc(nm(r.savings))}</b>를 거쳐야 채울 수 있어요: ${esc(nm(r.savings))}로 <b class="num">${won(sp.sv + sp.em)}</b> 보낸 뒤, 그중 <b class="num">${won(sp.em)}</b>을 ${esc(nm(r.emergency))}로 옮겨주세요.</p>` : ""}
+        ${emViaSavings() && sp.em > 0 ? `<p class="hint">비상금은 <b>${esc(nm(r.savings))}</b>를 거쳐야 채울 수 있어요: ${esc(nm(r.savings))}로 <b class="num">${won(sp.sv + sp.em + (hsVia() === r.savings ? sp.h : 0))}</b>${hsVia() === r.savings && sp.h ? " (청약 몫 포함)" : ""} 보낸 뒤, 그중 <b class="num">${won(sp.em)}</b>을 ${esc(nm(r.emergency))}로 옮겨주세요.</p>` : ""}
         <div class="btns"><button type="button" class="ghost primary" id="spRec">이대로 이체 기록</button></div>
         <p class="hint">기록만 돼요. 실제 이체는 은행 앱에서 해주세요.</p>` : `<p class="hint">나누는 날이 되면 그동안 모인 정산금으로 나누는 금액이 자동으로 떠요.</p>`}
       </div>
