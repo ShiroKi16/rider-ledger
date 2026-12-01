@@ -54,3 +54,14 @@ test("자동이체 날 토스 출금 알림(같은 금액)은 이체에 덮여�
   const at = new Date(2030, 2, 10, 7, 30).getTime();
   assert.equal(C.xferCovered({ amount: 20000, t: at }, "sv", st.months), true);
 });
+
+test("나누기로 두 건(청약 몫+저축)을 적고 은행에서는 합쳐서 한 번 보낸 알림도 이체로 알아봐요", () => {
+  const t0 = Date.parse("2030-03-03T10:00:00");
+  const months = { "2030-03": [
+    { id: "a", type: "xfer", date: "2030-03-03", amount: 20000, from: "inc", to: "sv", at: t0, memo: "정산 나누기 · 청약" },
+    { id: "b", type: "xfer", date: "2030-03-03", amount: 50000, from: "inc", to: "sv", at: t0 + 1, memo: "정산 나누기 · 저축" },
+  ] };
+  assert.equal(C.xferCovered({ amount: 70000, t: t0 - 600000 }, "inc", months), true);
+  assert.equal(C.xferCovered({ amount: 70000, t: t0 + 3600000 }, "sv", months), true);
+  assert.equal(C.xferCovered({ amount: 65000, t: t0 }, "inc", months), false);
+});

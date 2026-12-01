@@ -289,7 +289,11 @@
   function xferCovered(it, acct, months) {
     return Object.values(months || {}).some(l => l.some(e => e.type === "xfer" && e.amount === it.amount &&
       (e.from === acct || e.to === acct) &&
-      Math.abs((e.at || 0) - it.t) < (/^(정산 나누기|청약 자동이체)/.test(e.memo || "") ? DAY : 600000)));
+      Math.abs((e.at || 0) - it.t) < (/^(정산 나누기|청약 자동이체)/.test(e.memo || "") ? DAY : 600000))) ||
+      // 나누기로 같은 두 통장 사이에 여러 건을 적었는데 은행에서는 한 번에 보낸 경우 (예: 청약 몫 + 저축)
+      Object.values(Object.values(months || {}).flat().filter(e => e.type === "xfer" && (e.from === acct || e.to === acct) &&
+        (e.memo || "").startsWith("정산 나누기") && Math.abs((e.at || 0) - it.t) < DAY)
+        .reduce((g, e) => { const k = e.from + ">" + e.to; g[k] = (g[k] || 0) + e.amount; return g; }, {})).includes(it.amount);
   }
   /** 같은 통장·같은 금액의 지출이 3분 안에 이미 적혀 있는지 (은행이 한 출금에 알림을 두 번 보낼 때가 있어요) */
   function sameOutRecorded(it, acct, months) {
