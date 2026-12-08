@@ -1143,9 +1143,8 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
     $("sPer").textContent = cnt ? won(withCnt.reduce((a,e)=>a+e.amount,0)/cnt) : "-";
     // 시간당: 운행 시간이 적힌 날의 배민+쿠팡 배달료 ÷ 그날 운행 시간
     // (시간은 보통 배민 기록에만 붙어서, 배민 돈만 나누면 같은 시간에 번 쿠팡 돈이 빠졌어요, 2026-11-23)
-    // 두 앱 기록에 모두 시간이 있으면 같은 근무로 보고 긴 쪽만 써요
-    const dayHr = {};
-    ins.forEach(e => { if(e.hours > 0 && e.src !== "shop") dayHr[e.date] = Math.max(dayHr[e.date] || 0, e.hours); });
+    // 같은 퇴근 정리의 배민·쿠팡은 긴 쪽 하나, 낮·저녁 따로 정리한 근무는 더해요 (LedgerCore.dayHours)
+    const dayHr = LedgerCore.dayHours({x: ins});
     const hrSum = Object.values(dayHr).reduce((a,v)=>a+v,0);
     const hrPay = ins.filter(e => e.src !== "shop" && dayHr[e.date]).reduce((a,e)=>a+e.amount,0);
     $("sHr").textContent = hrSum ? won(hrPay/hrSum) : "-";
@@ -1250,7 +1249,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
   function calDay(es, date){
     const ins = es.filter(e => e.type === "in" && e.date === date);
     const by = s => { const l = ins.filter(e => srcOf(e) === s); return {n: l.reduce((a,e)=>a+(e.count||0),0), v: l.reduce((a,e)=>a+e.amount,0)}; };
-    const hr = Math.max(0, ...ins.filter(e => e.src !== "shop").map(e => e.hours || 0));
+    const hr = LedgerCore.dayHours({x: ins})[date] || 0;
     return {b: by("baemin"), c: by("coupang"), s: by("shop"), hr,
       n: ins.reduce((a,e)=>a+(e.count||0),0), v: ins.reduce((a,e)=>a+e.amount,0), any: ins.length > 0};
   }
@@ -2260,8 +2259,9 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
 
   // ---------- 빠른 입력 ----------
   function pickSrc(v){ const b = $("srcChips").querySelector(`[data-src="${v}"]`); if(b) b.click(); }
+  let shopNote = "";
   function quick(q){
-    fromCounter = "";
+    fromCounter = ""; shopNote = "";
     $("fAmt").value = ""; $("fCnt").value = ""; $("fHrs").value = ""; $("fMemo").value = "";
     if(q === "food"){
       setMode("out");
@@ -2271,6 +2271,17 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
       const s = q === "shop" ? "shop" : q === "cp" ? "coupang" : "baemin", code = SRC_CODE[s];
       pickSrc(s);           // 수입 탭으로 바꾸고 수입처 선택
       let n = ctrCount(code);
+      // 가게 배달비는 은행 입금 알림으로 이미 적혀요 (2026-12-09: 카운터로 또 저장해서 두 번 들어감)
+      if(s === "shop" && n){
+        const t0 = Math.min(...ctr.log.filter(x => x.s === "s").map(x => x.t)) - 600000;
+        const got = Object.values(months).flat().filter(e => e.type === "in" && e.src === "shop" && String(e.id).startsWith("sh") && (e.at || 0) >= t0);
+        if(got.length >= n){
+          if(!ctrOp("clear", "s")){ ctr.log = ctr.log.filter(x => x.s !== "s"); if(!ctr.log.length) ctr.date = ""; saveCtr(); renderCtr(); }
+          $("toast").textContent = `${SHOP()} 배달비 ${got.length}건(${won(got.reduce((a,e) => a + e.amount, 0))})은 은행 입금 알림으로 이미 적혀 있어요. 카운터만 정리했어요.`;
+          return;
+        }
+        if(got.length){ n -= got.length; shopNote = `은행 알림으로 ${got.length}건은 이미 적혀 있어요. `; }
+      }
       // 쿠팡: 내 수입 화면에서 읽은 건수가 있으면 그게 더 정확해요 (카운터는 놓친 게 있을 수 있어요)
       const cpu = s === "coupang" ? cpUnsaved(n ? ctr.date : today) : null;
       if(cpu && cpu.cnt) n = cpu.cnt;
@@ -2288,7 +2299,7 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
         const both = ctrCount("b") && ctrCount("c");
         const hrsSaved = (months[ctr.date.slice(0,7)] || []).some(e => e.type === "in" && srcOf(e) === "baemin" && e.date === ctr.date && e.hours);
         if(s === "coupang" && (both || hrsSaved)) $("fHrs").value = "";
-        $("toast").textContent = (cpu
+        $("toast").textContent = shopNote + (cpu
           ? `쿠팡 내 수입 화면에서 ${md(cpu.date)} ${n}건, ${won(fee)}을 가져왔어요${cpu.amt < (ctr.cdays[cpu.date] || {}).amt ? " (이미 적은 만큼은 뺐어요)" : ""}. 맞으면 저장하세요.`
           : fee
           ? `카운터에서 ${n}건${ride && $("fHrs").value ? `, ${ctrHours()}시간` : ""}, ${won(fee)}(${cur.src})을 가져왔어요. 다르면 고쳐서 저장하세요.`

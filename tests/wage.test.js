@@ -78,3 +78,28 @@ test("slotsOf: 카운터 기록을 시간대별로 세요", () => {
   assert.deepEqual(C.slotsOf(log, "b"), { 11: 2, 13: 1 });
   assert.deepEqual(C.slotsOf(log, "c"), { 12: 1 });
 });
+
+test("하루 두 번 나간 날(낮·저녁 따로 퇴근 정리)은 운행 시간을 더해요", () => {
+  const at = s => new Date(s).getTime();
+  const m = { "2030-01": [
+    inc("2030-01-07", "baemin", 5000, { hours: 3.5, at: at("2030-01-07T15:36:00") }),
+    inc("2030-01-07", "coupang", 3000, { at: at("2030-01-07T15:36:30") }),
+    inc("2030-01-07", "baemin", 4000, { hours: 2.5, at: at("2030-01-07T20:40:00") }),
+    inc("2030-01-07", "coupang", 12000, { at: at("2030-01-07T20:41:00") }),
+  ] };
+  const r = C.wageStats(m);
+  assert.equal(r.hours, 6); assert.equal(r.net, 24000); assert.equal(r.rate, 4000);
+  assert.deepEqual(C.dayHours(m), { "2030-01-07": 6 });
+});
+
+test("같은 퇴근 정리에서 배민·쿠팡 둘 다 시간이 있으면 긴 쪽 하나, 저장 시각 없는 옛 기록도 한 근무", () => {
+  const at = s => new Date(s).getTime();
+  assert.equal(C.wageStats({ "2030-01": [
+    inc("2030-01-07", "baemin", 5000, { hours: 4, at: at("2030-01-07T21:00:00") }),
+    inc("2030-01-07", "coupang", 5000, { hours: 3, at: at("2030-01-07T21:01:00") }),
+  ] }).hours, 4);
+  assert.equal(C.wageStats({ "2030-01": [
+    inc("2030-01-07", "baemin", 5000, { hours: 4 }),
+    inc("2030-01-07", "coupang", 5000, { hours: 3 }),
+  ] }).hours, 4);
+});

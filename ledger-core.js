@@ -231,14 +231,12 @@
       if (!e.date || e.date < from || e.date > to) return;
       if (e.type === "out" && WORK_CATS.includes(e.cat)) { cost += e.amount; return; }
       if (e.type !== "in" || e.src === "shop") return;
-      const d = days[e.date] || (days[e.date] = { date: e.date, hours: 0, pay: 0, net: 0, cnt: 0, slots: {}, span: null });
-      d.hours = Math.max(d.hours, e.hours || 0);
-      d.pay += e.amount; d.net += netOf(e, sr).v; d.cnt += e.count || 0;
-      if (e.slots) for (const h in e.slots) d.slots[h] = (d.slots[h] || 0) + e.slots[h];
-      if (Array.isArray(e.span) && e.span[1] > e.span[0])
-        d.span = d.span ? [Math.min(d.span[0], e.span[0]), Math.max(d.span[1], e.span[1])] : [e.span[0], e.span[1]];
+      (days[e.date] || (days[e.date] = [])).push(e);
     }));
-    const worked = Object.values(days).filter(d => d.hours > 0).sort((a, b) => a.date < b.date ? -1 : 1);
+    const worked = Object.keys(days).sort().map(date => {
+      const ss = sessionsOf(days[date]).map(s => ({ ...s, net: s.list.reduce((a, e) => a + netOf(e, sr).v, 0) }));
+      return { date, ss, hours: ss.reduce((a, s) => a + s.hours, 0), net: ss.reduce((a, s) => a + s.net, 0), cnt: ss.reduce((a, s) => a + s.cnt, 0) };
+    }).filter(d => d.hours > 0);
     const byDay = [0, 1, 2, 3, 4, 5, 6].map(w => ({ w, days: 0, hours: 0, net: 0, cnt: 0 }));
     const byHour = Array.from({ length: 24 }, (_, h) => ({ h, hours: 0, net: 0, cnt: 0 }));
     let hours = 0, net = 0, cnt = 0, slotDays = 0;
@@ -246,22 +244,50 @@
       const [y, m, dd] = d.date.split("-").map(Number), w = byDay[new Date(y, m - 1, dd).getDay()];
       w.days++; w.hours += d.hours; w.net += d.net; w.cnt += d.cnt;
       hours += d.hours; net += d.net; cnt += d.cnt;
-      const sc = Object.values(d.slots).reduce((a, v) => a + v, 0);
-      if (!sc || !d.span) return;
-      slotDays++;
-      // 일한 시간을 시계 시간대마다 나눠요 (span이 그날 운행 시간보다 짧으면 비율로 늘려요)
-      const spanH = (d.span[1] - d.span[0]) / 3600000, k = spanH > 0 ? d.hours / spanH : 1;
-      for (let t = d.span[0]; t < d.span[1];) {
-        const dt = new Date(t), next = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), dt.getHours() + 1).getTime();
-        const end = Math.min(next, d.span[1]);
-        byHour[dt.getHours()].hours += (end - t) / 3600000 * k;
-        t = end;
-      }
-      for (const h in d.slots) { const b = byHour[Number(h)]; if (!b) continue; b.net += d.net * d.slots[h] / sc; b.cnt += d.slots[h]; }
+      let slotted = false;
+      d.ss.forEach(s => {
+        const sc = Object.values(s.slots).reduce((a, v) => a + v, 0);
+        if (!sc || !s.span || !s.hours) return;
+        slotted = true;
+        // 일한 시간을 시계 시간대마다 나눠요 (span이 운행 시간보다 짧으면 비율로 늘려요)
+        const spanH = (s.span[1] - s.span[0]) / 3600000, k = spanH > 0 ? s.hours / spanH : 1;
+        for (let t = s.span[0]; t < s.span[1];) {
+          const dt = new Date(t), next = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), dt.getHours() + 1).getTime();
+          const end = Math.min(next, s.span[1]);
+          byHour[dt.getHours()].hours += (end - t) / 3600000 * k;
+          t = end;
+        }
+        for (const h in s.slots) { const b = byHour[Number(h)]; if (!b) continue; b.net += s.net * s.slots[h] / sc; b.cnt += s.slots[h]; }
+      });
+      if (slotted) slotDays++;
     });
     const rate = o => o.hours > 0 ? o.net / o.hours : 0;
     byDay.forEach(o => o.rate = rate(o)); byHour.forEach(o => o.rate = rate(o));
     return { days: worked.length, hours, net, cnt, cost, rate: hours ? net / hours : 0, rateAfterCost: hours ? (net - cost) / hours : 0, byDay, byHour, slotDays };
+  }
+  /** 하루 수입 기록(가게 제외)을 근무 단위로 묶어요: 퇴근 정리로 15분 안에 저장한 배민·쿠팡은 같은 근무라 시간은 긴 쪽 하나,
+   *  낮·저녁처럼 따로 정리한 근무는 시간을 더해요 (2026-12-09). 저장 시각(at)이 없는 옛 기록은 한 근무로 봐요. */
+  function sessionsOf(list) {
+    const ss = [];
+    list.slice().sort((a, b) => (a.at || 0) - (b.at || 0)).forEach(e => {
+      let s = ss[ss.length - 1];
+      if (!s || !(e.at && s.last && e.at - s.last <= 900000)) {
+        if (!(s && !e.at && !s.last)) { s = { list: [], hours: 0, cnt: 0, slots: {}, span: null, last: 0 }; ss.push(s); }
+      }
+      s.list.push(e); s.last = e.at || 0;
+      s.hours = Math.max(s.hours, e.hours || 0); s.cnt += e.count || 0;
+      if (e.slots) for (const h in e.slots) s.slots[h] = (s.slots[h] || 0) + e.slots[h];
+      if (Array.isArray(e.span) && e.span[1] > e.span[0]) s.span = s.span ? [Math.min(s.span[0], e.span[0]), Math.max(s.span[1], e.span[1])] : [e.span[0], e.span[1]];
+    });
+    // 시간이 적힌 근무가 하나도 없는 묶음(시간 없이 저장한 쿠팡만 따로 등)은 앞 근무에 붙여요
+    return ss.reduce((out, s) => { if (!s.hours && out.length) { const p = out[out.length - 1]; p.list.push(...s.list); p.cnt += s.cnt; for (const h in s.slots) p.slots[h] = (p.slots[h] || 0) + s.slots[h]; } else out.push(s); return out; }, []);
+  }
+  /** 날짜별 운행 시간 (근무별로 더한 값) */
+  function dayHours(months) {
+    const days = {}, out = {};
+    Object.values(months || {}).forEach(l => l.forEach(e => { if (e.type === "in" && e.src !== "shop") (days[e.date] || (days[e.date] = [])).push(e); }));
+    for (const d in days) { const h = sessionsOf(days[d]).reduce((a, s) => a + s.hours, 0); if (h > 0) out[d] = h; }
+    return out;
   }
   /** 카운터 기록(log: [{s, t}])에서 한 수입처의 시간대별 건수 */
   function slotsOf(log, code) {
@@ -532,7 +558,7 @@
     BAEMIN_PAYER, COUPANG_PAYER, processBank,
     fixedCat, fixedStatus, fixedTotal, fixedPaid, fixedNeed, xferTo, housingIn, HOUSING_KEY, housingVia, housingAutoXfer,
     splitDays, splitWeekday, splitSchedule, lastSplitAt, splitPool, fixedDueBeforeNext, computeSplit,
-    WORK_CATS, wageStats, slotsOf,
+    WORK_CATS, wageStats, slotsOf, sessionsOf, dayHours,
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.LedgerCore = api;
