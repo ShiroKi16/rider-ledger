@@ -428,11 +428,13 @@
     st.months[m] = [...(st.months[m] || []), { id: sid, type: "settle", date: d, amount, acct, at, auto: true, memo }];
     st.added = true;
   }
-  /** 최근 5일 안에 같은 금액으로 들어왔는데 연결된 배달이 없는 정산 기록 */
-  function orphanSettle(months, amount, nowMs) {
+  /** 같은 금액으로 들어왔는데 연결된 배달이 없는 정산 기록.
+   *  after(YYYY-MM-DD)를 주면 그날 이후 21일 안의 입금에서 찾아요 (정산 내역 화면을 늦게 열어도 은행 입금과 맞춰지게) */
+  function orphanSettle(months, amount, nowMs, after) {
     const linked = new Set(); Object.values(months).forEach(l => l.forEach(e => { if (e.settleId) linked.add(e.settleId); }));
     for (const l of Object.values(months)) for (const e of l)
-      if (e.type === "settle" && e.amount === amount && !linked.has(e.id) && nowMs - (e.at || 0) < 5 * DAY) return e;
+      if (e.type === "settle" && e.amount === amount && !linked.has(e.id) &&
+          (after ? e.date >= after && e.date <= ymd(new Date(new Date(after + "T00:00:00").getTime() + 21 * DAY)) : nowMs - (e.at || 0) < 5 * DAY)) return e;
     return null;
   }
   /**
@@ -486,7 +488,7 @@
       const list = pendingList(st.months, "baemin").filter(e => e.date >= p.from && e.date <= p.to);
       if (!list.length) return;
       // 은행 알림으로 같은 금액이 이미 들어와 있으면, 새로 적지 말고 그 입금에 배달만 연결해요
-      const twin = orphanSettle(st.months, p.amount, nowMs);
+      const twin = orphanSettle(st.months, p.amount, nowMs, p.to);
       if (twin) { linkSettled(st, new Set(list.map(e => e.id)), twin.id); return; }
       const md = s => Number(s.slice(5, 7)) + "/" + Number(s.slice(8, 10));
       settleEntries(st, list, p.amount, payoutId(st.settings), nowMs, "p" + key.replace(/[^0-9]/g, ""),

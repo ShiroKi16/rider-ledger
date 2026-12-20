@@ -224,3 +224,15 @@ test("정산 비율: 실제 받은 금액 ÷ 배달료, 수입처마다 따로",
   assert.equal(r.bySrc.baemin, 0.94); assert.equal(r.bySrc.coupang, 0.97); assert.equal(r.avg, 0.955);
   assert.equal(C.settleRatios({}).avg, 0.967);
 });
+
+test("정산 내역 화면을 늦게 열어도 은행으로 이미 들어온 같은 금액 정산에 연결 (두 번 적지 않음)", () => {
+  const st = fresh();
+  st.months["2030-01"] = [
+    pendingIn("baemin", "2030-01-12", 9000, "b1"),
+    { id: "s1", type: "settle", date: "2030-01-15", amount: 8500, acct: "inc", at: t("2030-01-15T13:00:00"), auto: true },
+  ];
+  C.processPayouts(st, [{ from: "2030-01-12", to: "2030-01-12", amount: 8500, status: "지급완료" }], t("2030-01-24T20:00:00"));
+  const settles = all(st).filter(e => e.type === "settle");
+  assert.equal(settles.length, 1);
+  assert.equal(all(st).find(e => e.id === "b1").settleId, "s1");
+});

@@ -2273,8 +2273,10 @@ dialog.sheet::backdrop{background:rgba(10,14,16,.5)}
       let n = ctrCount(code);
       // 가게 배달비는 은행 입금 알림으로 이미 적혀요 (2026-12-09: 카운터로 또 저장해서 두 번 들어감)
       if(s === "shop" && n){
-        const t0 = Math.min(...ctr.log.filter(x => x.s === "s").map(x => x.t)) - 600000;
-        const got = Object.values(months).flat().filter(e => e.type === "in" && e.src === "shop" && String(e.id).startsWith("sh") && (e.at || 0) >= t0);
+        // 같은 날 은행 알림으로 들어온 가게 입금 중, 카운터로 이미 저장한 건수만큼은 빼고 세요 (2026-12-20: 입금이 카운터보다 먼저 오면 못 걸렀음)
+        const dayIns = (months[ctr.date.slice(0,7)] || []).filter(e => e.type === "in" && e.src === "shop" && e.date === ctr.date);
+        const saved = dayIns.filter(e => !String(e.id).startsWith("sh")).reduce((a, e) => a + (e.count || 1), 0);
+        const got = dayIns.filter(e => String(e.id).startsWith("sh")).slice(saved);
         if(got.length >= n){
           if(!ctrOp("clear", "s")){ ctr.log = ctr.log.filter(x => x.s !== "s"); if(!ctr.log.length) ctr.date = ""; saveCtr(); renderCtr(); }
           $("toast").textContent = `${SHOP()} 배달비 ${got.length}건(${won(got.reduce((a,e) => a + e.amount, 0))})은 은행 입금 알림으로 이미 적혀 있어요. 카운터만 정리했어요.`;
